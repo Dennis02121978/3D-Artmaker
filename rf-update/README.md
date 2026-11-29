@@ -17,4 +17,10 @@ Die Display-Meldung kommt vom Makro `RF_DISPLAY_SIGNAL` aus `rf_display.cfg` bzw
 
 Die Update-Seite prüft Prozessor, Takt und Baudrate gegen `files/mcu-build-config-atmega2560`. Scheitert der Firmware-Bau, geht `~/klipper` auf den alten Stand zurück.
 
+## Hotends ausrichten in Z
+
+Das Paket liefert außerdem eine statische Seite unter `/hotend/` (Dateien in `/usr/share/rf-update-hotend/`, Ordner `hotend/` hier im Repo). nginx bekommt sie in jeder Mainsail-Seite (`/etc/nginx/sites-available/mainsail*`, Markierung `# BEGIN rf-hotend`), also auch bei den Druckern von `rf-multi`. Die Seite spricht direkt mit dem Moonraker des Druckers, über den sie aufgerufen wird. Ins Mainsail-Menü kommt sie nur bei Druckern mit `[extruder1]` und einem Y-Fahrweg ab 280 mm (RF2000 v2): Nur dort lassen sich die Hotends einzeln lösen.
+
+Ablauf: Homen, Bettmitte, Bett 65 °C und beide Hotends 220 °C, 2 Minuten durchheizen, Bett in kleinen Schritten an die Düsen fahren (DMS-Kraft live), zweites Hotend lösen und auf das Bett rutschen lassen, festziehen, danach `bed_calibrate`.
+
 Bauen auf einem Linux-System mit `dpkg-deb`: `./build_deb.sh 1.3.0`
