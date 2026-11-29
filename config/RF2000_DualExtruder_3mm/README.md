@@ -13,7 +13,7 @@ Das ist die Config für einen Renkforce RF2000 mit zwei Extrudern, 3-mm-Filament
 `rf_display.cfg` und `z_tasten.cfg` sind dieselben Dateien wie beim RF2000 v2. Auch die SD-Karte im Kartenleser des Druckers funktioniert wie dort beschrieben ([Funktionen](../RF2000v2_DualExtruder/README.md#funktionen)).
 
 > [!WARNING]
-> Diese Config ist **noch an keinem echten RF2000 getestet**. Die Pins sind laut RF-Firmware bei RF2000 und RF2000 v2 gleich. Prüfe trotzdem alles und bleib bei den ersten Bewegungen mit der Hand am Not-Halt.
+> Diese Config läuft an einem echten RF2000 Dual, und es wurde damit schon gedruckt. Getestet sind außerdem Firmware-Update, Referenzfahrt, der Z-Max-Schalter (löst bei Z 189,72 aus) und „Objekt ausgeben“. Jeder Drucker ist etwas anders: Prüfe Endstops, Fahrwege und Temperaturen und bleib bei den ersten Bewegungen mit der Hand am Not-Halt.
 
 ## Werte aus dem Creator für den RF2000
 

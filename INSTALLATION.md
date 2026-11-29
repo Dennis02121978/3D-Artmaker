@@ -431,7 +431,7 @@ Der Assistent fragt nacheinander:
 - **Firmware-Update:** Der Menüpunkt **Firmware-Update** zeigt beide Drucker zur Auswahl (siehe oben).
 
 > [!WARNING]
-> Prüfe die Config des neuen Druckers vor dem ersten Druck: Endstops, Fahrwege, Temperaturen, PID und Bettnetz. Die Config für den RF2000 mit 3 mm ist noch an keinem echten RF2000 getestet. Was zu prüfen ist, steht in der README im Config-Ordner.
+> Prüfe die Config des neuen Druckers vor dem ersten Druck: Endstops, Fahrwege, Temperaturen, PID und Bettnetz. Die Config für den RF2000 Dual mit 3 mm läuft an einem echten RF2000, und es wurde damit schon gedruckt. Jeder Drucker ist etwas anders. Was zu prüfen ist, steht in der README im Config-Ordner.
 
 Für den dritten und vierten Drucker wiederholst du Schritt 4. Ein Raspberry Pi 3 schafft zwei Drucker gut. Sollen drei oder vier gleichzeitig drucken, nimm einen Raspberry Pi 4 oder 5.
 
