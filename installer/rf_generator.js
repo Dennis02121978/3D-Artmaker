@@ -375,7 +375,7 @@ serial: ${s.serial}
 kinematics: cartesian
 max_velocity: 200
 max_accel: 1500
-max_z_velocity: 50
+max_z_velocity: 20
 max_z_accel: 70
 
 [safe_z_home]
