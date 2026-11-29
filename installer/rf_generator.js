@@ -5,8 +5,8 @@
 'use strict';
 // [X max, Y-Fahrweg ab Home-Schalter, LED], am Drucker gemessen
 const SIZES = {
-  single: { rf1000: [240, 245, false], rf2000: [200, 245, true], rf2000v2: [200, 295, true] },
-  dual:   { rf1000: [200, 245, false], rf2000: [200, 245, true], rf2000v2: [200, 295, true] }
+  single: { rf1000: [240, 245, false], rf2000: [210, 245, true], rf2000v2: [200, 295, true] },
+  dual:   { rf1000: [200, 245, false], rf2000: [210, 245, true], rf2000v2: [200, 295, true] }
 };
 // Y: Y=0 ist die Vorderkante des Betts. Beim Home-Schalter steht die Duese YHOME mm davor (am Drucker gemessen).
 // position_endstop/position_min = -YHOME, position_max (Y max) = Fahrweg - YHOME
@@ -99,9 +99,8 @@ function stateFrom(f) {
   const yhome = marlin ? 0 : yoff, ymax = ytravel - yhome;
   const useOff = dual || dualcar;
   // Dual-Schlitten: am X-Schalter steht die linke Duese (T0) auf X 0, die rechte auf X = Versatz.
-  // Klipper: T0 erreicht X 0..xmax-Versatz, T1 Versatz..xmax (xmax = Breite, die beide Duesen zusammen erreichen).
-  // Marlin: xmax ist der Fahrweg des Schlittens, unabhaengig vom Versatz: T0 0..xmax, T1 Versatz..xmax+Versatz.
-  const t0xmax = useOff && !marlin ? Math.round((xmax - Math.abs(num('offx', 35))) * 100) / 100 : xmax;
+  // xmax ist der Fahrweg des Schlittens (Klipper und Marlin), unabhaengig vom Versatz: T0 0..xmax, T1 Versatz..xmax+Versatz.
+  const t0xmax = xmax;
   // Mehrere Drucker an einem Pi (Paket rf-multi): Drucker 2 bis 4 haben einen eigenen Ordner. SKIPR: immer einer.
   const pcount = skipr ? 1 : Math.min(4, Math.max(1, parseInt(f.pcount, 10) || 1));
   const pnum = pcount === 1 ? 1 : Math.min(pcount, Math.max(1, parseInt(f.pnum, 10) || 1));
@@ -404,7 +403,7 @@ microsteps: 32
 endstop_pin: ${P.xstop}
 position_endstop: 0
 position_min: 0
-${s.dual ? `# Dual: linke Duese (T0) X 0..${fmt(s.t0xmax)}, rechte Duese (T1) X ${fmt(Math.abs(s.offx))}..${fmt(s.xmax)} (X max minus Versatz)
+${s.dual ? `# Dual: X max ist der Fahrweg des Schlittens, unabhaengig vom Versatz. Linke Duese (T0) X 0..${fmt(s.xmax)}, rechte Duese (T1) X ${fmt(Math.abs(s.offx))}..${fmt(s.xmax + Math.abs(s.offx))}
 ` : ''}position_max: ${fmt(s.dual ? s.t0xmax : s.xmax)}
 homing_speed: 40.0
 second_homing_speed: 10.0

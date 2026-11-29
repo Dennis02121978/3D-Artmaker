@@ -19,12 +19,12 @@ Das ist die Config für einen Renkforce RF2000 mit zwei Extrudern, 3-mm-Filament
 
 | Wert | RF2000 (diese Config) | RF2000 v2 |
 |---|---|---|
-| Fahrweg ab Schalter X / Y / Z | 200 / 245 / 190 mm | 200 / 295 / 190 mm |
+| Fahrweg ab Schalter X / Y / Z | 210 / 245 / 190 mm | 200 / 295 / 180 mm |
 | Düse am Y-Home-Schalter vor dem Bett | 18 mm (Y = −18 bis 227) | 5 mm (Y = −5 bis 290) |
-| Bettnetz | 10,50 bis 200,220, 5 × 5, lagrange | 10,50 bis 200,275, 6 × 9, bicubic |
+| Bettnetz | 10,50 bis 210,220, 5 × 5, lagrange | 10,50 bis 200,275, 6 × 9, bicubic |
 | Filament | 2,85 mm | 1,75 mm |
 | Prime Line (Y3 nach links, Y4 zurück) | E4,9 / E9,4 / E14 | E13 / E25 / E37 |
-| Sperrbereich vorne im Slicer | 15 mm (`0x0,200x0,200x15,0x15`) | 15 mm |
+| Sperrbereich vorne im Slicer | 15 mm (`0x0,210x0,210x15,0x15`) | 15 mm |
 | Sense Offset Schwelle | 4000 (Vorgabe) | 500 (am Drucker eingestellt) |
 
 Z max ist beim RF1000 und RF2000 190 mm (RF2000 v2: 180 mm): Beim Homing fährt Klipper Z zuerst von der Düse weg (`z_hop`), dafür bleiben 10 mm Reserve unter dem Fahrweg von 200 mm. `PRINT_END` fährt deshalb nur bis 185 mm.
