@@ -642,6 +642,10 @@ Am Drucker gemessen: Beim RF2000 v2 löste der Schalter bei **Z 184,11** aus, be
 
 **RF2000 v2: Z max 180 mm (ab 1.7.10).** Neue Configs haben `position_max: 180`, damit keine normale Fahrt den Schalter erreicht. Die Druckhöhe im Slicer ist dann **175 mm**. `3DArtmaker-upgrade` ändert vorhandene Werte nicht. In einer vorhandenen v2-Config änderst du **beides zusammen**: in der `printer.cfg` unter `[stepper_z]` `position_max: 180` und in der `macros.cfg` in `PRINT_END` die zwei Zeilen mit `185` auf `175`. Änderst du nur das Erste, bricht `PRINT_END` mit „Move out of range“ ab.
 
+**Z-Geschwindigkeit höchstens 20 mm/s (ab 1.7.11).** Am Druckende brach Klipper mit `MCU 'mcu' shutdown: Rescheduled timer in the past` ab, wenn die Druckgeschwindigkeit erhöht war (z. B. `M220 S136`). Die überwachte Fahrt nach unten war dann so schnell, dass der ATmega2560 nicht mehr mitkam. Behoben ist das an zwei Stellen:
+1. **Klipper-Fork:** Fahrten mit überwachtem Schalter laufen höchstens mit 10 mm/s. In Mainsail unter Firmware-Update → Update starten.
+2. **Config:** `max_z_velocity` ist jetzt 20 statt 50. `3DArtmaker-upgrade` fragt nach und ändert vorhandene Configs von RF1000, RF2000 und RF2000 v2 am ATmega2560 (mit Sicherung vorher).
+
 ### MKS SKIPR
 
 Beim SKIPR trägt der Installer den Schalter **nicht** selbst ein, weil die Verkabelung dort nicht feststeht. In der `printer.cfg` aus dem Config Creator steht der Abschnitt auskommentiert, vorgeschlagen für den freien Anschluss **Z+ (PB14)**. Schalte ihn nur ein, wenn der Schalter wirklich dort angeschlossen ist, und führe danach den Schaltertest aus. Du brauchst dafür das Klipper aus dem [Klipper-Fork](https://github.com/Dennis02121978/klipper). „Objekt ausgeben“ gibt es beim SKIPR nicht als Menüpunkt, in der Konsole fährt `RF_Z_MAX_SEEK` bis zum Schalter.

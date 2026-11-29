@@ -1181,6 +1181,68 @@ upgrade_output_macro() {
     done
 }
 
+# ---------------------------------------------------------------- Z-Geschwindigkeit (ATmega2560)
+# Ab 1.7.11: max_z_velocity hoechstens 20 mm/s. Die Z-Achse hat 2560 Schritte/mm,
+# schneller schafft der ATmega2560 nicht (MCU-Shutdown "Rescheduled timer in the past",
+# z. B. PRINT_END mit M220 S136). Erkannt am DRV8711 von Z (nur RF-Boards).
+zvel_patch() {   # printer.cfg [Zieldatei] -> 0 = muss geaendert werden
+    python3 - "$1" "${2:-}" <<'PY'
+import re, sys
+src, out = sys.argv[1], sys.argv[2]
+try:
+    with open(src, encoding="utf-8", newline="") as f:
+        text = f.read()
+except (OSError, UnicodeDecodeError):
+    sys.exit(1)
+head, sep, tail = text.partition("\n#*# <")
+if not re.search(r"(?m)^\[drv8711 stepper_z\][ \t]*\r?$", head):
+    sys.exit(1)
+pat = r"(?ms)(^\[printer\][ \t]*\r?$(?:(?!^\[).)*?^max_z_velocity[ \t]*[:=][ \t]*)([0-9.]+)"
+m = re.search(pat, head)
+if not m or float(m.group(2)) <= 20:
+    sys.exit(1)
+if out:
+    head = head[:m.start(2)] + "20" + head[m.end(2):]
+    with open(out, "w", encoding="utf-8", newline="") as f:
+        f.write(head + sep + tail)
+sys.exit(0)
+PY
+}
+
+upgrade_zvel() {
+    local d todo=()
+    for d in "$KHOME/printer_data" "$KHOME"/printer_*_data; do
+        [ -f "$d/config/printer.cfg" ] && zvel_patch "$d/config/printer.cfg" && todo+=("$d")
+    done
+    [ ${#todo[@]} -gt 0 ] || return 0
+    head1 "Z-Geschwindigkeit (ATmega2560)"
+    local list=""; for d in "${todo[@]}"; do list+="  ~/${d##*/}\n"; done
+    ui_yesno "Z-Geschwindigkeit" "max_z_velocity auf 20 mm/s setzen? Schnellere Z-Fahrten schafft das ATmega-Board nicht (MCU-Shutdown \"Rescheduled timer in the past\", z. B. am Druckende mit erhöhter Geschwindigkeit).\n\n$list\nVorher wird die Config gesichert, danach startet Klipper neu." || return 0
+    local name c svc port before
+    for d in "${todo[@]}"; do
+        name=${d##*/}; c="$d/config"; port=$(moonraker_port "$d")
+        if printer_busy "$port"; then warn "~/$name: Es läuft ein Druck, übersprungen. Bitte später noch einmal."; continue; fi
+        svc=$(klipper_service_for "$d") || { warn "~/$name: Klipper-Dienst nicht gefunden, übersprungen"; continue; }
+        if [ "$PROBE" = 1 ]; then say "  [Probe] ~/$name: max_z_velocity 20, $svc neu starten"; continue; fi
+        need_sudo
+        urun mkdir -p "$KHOME/3dartmaker-backup"
+        urun tar czf "$KHOME/3dartmaker-backup/config-$name-zvel-$STAMP.tar.gz" -C "$d" config \
+            || { warn "~/$name: Sicherung fehlgeschlagen, nichts geändert"; continue; }
+        cp "$c/printer.cfg" "$WORK/zvel.alt" || continue
+        zvel_patch "$c/printer.cfg" "$WORK/zvel.neu" || { warn "~/$name: Config konnte nicht angepasst werden, nichts geändert"; continue; }
+        chmod a+x "$WORK"; chmod a+r "$WORK/zvel.alt" "$WORK/zvel.neu"
+        before=$(klipper_state "$port")
+        urun cp -f "$WORK/zvel.neu" "$c/printer.cfg"
+        run sudo systemctl restart "$svc"
+        if klipper_wait "$port"; then ok "~/$name: max_z_velocity 20, $svc neu gestartet"
+        elif [ "$before" = ready ]; then
+            urun cp -f "$WORK/zvel.alt" "$c/printer.cfg"
+            run sudo systemctl restart "$svc"
+            warn "~/$name: Klipper wurde nicht bereit, die alte printer.cfg ist wieder eingespielt"
+        else warn "~/$name: geändert. Klipper war schon vorher nicht bereit, bitte in Mainsail prüfen."; fi
+    done
+}
+
 # ---------------------------------------------------------------- Befehle anlegen
 install_commands() {
     head1 "Befehl 3DArtmaker-upgrade anlegen"
@@ -1239,6 +1301,7 @@ do_upgrade() {
 
     upgrade_zmax
     upgrade_output_macro
+    upgrade_zvel
 
     head1 "Betriebssystem"
     [ "$PROBE" = 1 ] || { need_sudo; sudo apt-get update -qq >>"$LOG" 2>&1; }
@@ -1270,7 +1333,7 @@ do_install() {
     apply_config
     restart_klipper
     # Behaltene Config: den Z-Max-Endstop dazu eintragen (RF2000 / RF2000 v2)
-    [ "$CONFIG_CHOICE" = keep ] && { upgrade_zmax; upgrade_output_macro; }
+    [ "$CONFIG_CHOICE" = keep ] && { upgrade_zmax; upgrade_output_macro; upgrade_zvel; }
     install_theme
     install_commands
     local next="Fertig!\n\n"
