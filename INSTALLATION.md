@@ -683,6 +683,12 @@ Ob eine neue `.deb` nötig ist und wie sie heißt, steht beim jeweiligen [Releas
 > [!NOTE]
 > Alle Pakete haben dieselbe Versionsnummer. Mainsail bietet deshalb auch dann ein Update an, wenn sich bei deinem Paket gar nichts geändert hat. Das schadet nicht.
 
+### Filamentwechsel mit M600 (ab 1.7.12)
+
+Mitten im Druck das Filament wechseln (Single Hotend): In Orca unter **Drucker → Maschinen-G-Code → Farbwechsel-G-Code** `M600` eintragen, das Feld „Filamentwechsel-G-Code“ bleibt leer. In der Vorschau am Schichtregler rechts beim gewünschten Layer auf **+** klicken. Der Drucker hält dort an, hebt Z um 10 mm, parkt den Kopf links bei Bett vorne und lässt die Düse 30 Minuten heiß. Filament tauschen, etwas durchschieben, bis die neue Farbe kommt, dann in Mainsail **Fortsetzen**.
+
+Das alte `M600` parkte über dem Druckteil, zog 5 mm zu viel zurück, und nach 10 Minuten Pause gingen Heizung und Motoren aus. `3DArtmaker-upgrade` fragt nach und ersetzt es in vorhandenen Configs (mit Sicherung vorher). Ein selbst geändertes `M600` bleibt unverändert.
+
 ### Warum wird nicht alles per Klick aktualisiert?
 
 Das ist Absicht und dient deiner Sicherheit. Manche Teile laufen mit Administratorrechten. Könnte der Update Manager sie einfach ersetzen, wäre das eine Sicherheitslücke auf deinem Drucker.

@@ -1243,6 +1243,96 @@ upgrade_zvel() {
     done
 }
 
+# ---------------------------------------------------------------- Makro M600 (ab 1.7.12)
+# Altes M600 (parkte nach PAUSE auf X50 Y50 ueber dem Teil, zog 5 mm extra zurueck,
+# Heizung nach 10 min aus) durch das neue ersetzen. Nur das unveraenderte Makro aus dem
+# Config Creator, und nur wenn Mainsails PAUSE die Parkposition annimmt.
+m600_patch() {   # Config-Ordner [Zieldatei] -> 0 = muss geaendert werden
+    python3 - "$1" "${2:-}" <<'PY'
+import os, re, sys
+cfg, out = sys.argv[1], sys.argv[2]
+def read(name):
+    try:
+        with open(os.path.join(cfg, name), encoding="utf-8", newline="") as f:
+            return f.read()
+    except (OSError, UnicodeDecodeError):
+        return ""
+text = read("macros.cfg")
+nl = "\r\n" if "\r\n" in text else "\n"
+t = text.replace("\r\n", "\n")
+pat = re.compile(r"(?ms)^\[gcode_macro M600\][ \t]*\n(?:(?!^\[).)*?^[ \t]*RESPOND MSG=\"M600: Filamentwechsel\. Wechseln Sie das Filament, und rufen Sie dann RESUME auf\.\"[ \t]*\n")
+m = pat.search(t)
+if not m or len(pat.findall(t)) != 1:
+    sys.exit(1)
+old = m.group(0)
+if not all(k in old for k in ("default(50)", "PAUSE\n", "G1 E-5 F2700", "G1 X{X} Y{Y} F6000")):
+    sys.exit(1)
+ms = read("mainsail.cfg")
+if "_TOOLHEAD_PARK_PAUSE_CANCEL {rawparams}" not in ms:
+    sys.exit(1)
+if not out:
+    sys.exit(0)
+NEW = """[gcode_macro M600]
+description: Filamentwechsel: Druck pausieren und parken, nach dem Wechsel RESUME
+gcode:
+    # Orca: Drucker -> Maschinen-G-Code -> Farbwechsel-G-Code: M600
+    {% set max = printer.toolhead.axis_maximum %}
+    {% set origin = printer.gcode_move.homing_origin %}
+    {% set pos = printer.gcode_move.gcode_position %}
+    # Parkposition des Kopfes (ohne Duesenversatz): links, Bett vorne
+    {% set X = params.X|default(0)|float - origin.x %}
+    {% set Y = params.Y|default(max.y - 5)|float - origin.y %}
+    # Anheben um Z mm, hoechstens bis Z max
+    {% set Z = [pos.z + params.Z|default(10)|float, max.z - origin.z]|min %}
+    # So lange bleiben Heizung und Motoren in der Pause an (Klipper-Standard 600 s)
+    {% set T = params.TIMEOUT|default(1800)|int %}
+
+    SET_IDLE_TIMEOUT TIMEOUT={T}
+    # PAUSE zieht 1 mm zurueck, RESUME schiebt ihn wieder vor und faehrt zurueck
+    PAUSE X={X} Y={Y} Z_MIN={Z}
+    RESPOND MSG="M600: Filament wechseln (Duese bleibt heiss), etwas Filament durchschieben, dann RESUME."
+"""
+t = t[:m.start()] + NEW + t[m.end():]
+with open(out, "w", encoding="utf-8", newline="") as f:
+    f.write(t.replace("\n", nl))
+sys.exit(0)
+PY
+}
+
+upgrade_m600() {
+    local d todo=()
+    for d in "$KHOME/printer_data" "$KHOME"/printer_*_data; do
+        [ -f "$d/config/macros.cfg" ] && m600_patch "$d/config" && todo+=("$d")
+    done
+    [ ${#todo[@]} -gt 0 ] || return 0
+    head1 "Makro M600 (Filamentwechsel)"
+    local list=""; for d in "${todo[@]}"; do list+="  ~/${d##*/}\n"; done
+    ui_yesno "Filamentwechsel M600" "Neues M600 einspielen? Das alte parkte über dem Druckteil, zog 5 mm zu viel zurück und nach 10 Minuten gingen Heizung und Motoren aus. Das neue parkt links bei Bett vorne, hebt Z um 10 mm und lässt die Düse 30 Minuten heiß.\n\n$list\nIn Orca beim Single Hotend: Farbwechsel-G-Code M600. Vorher wird die Config gesichert, danach startet Klipper neu." || return 0
+    local name c svc port before
+    for d in "${todo[@]}"; do
+        name=${d##*/}; c="$d/config"; port=$(moonraker_port "$d")
+        if printer_busy "$port"; then warn "~/$name: Es läuft ein Druck, übersprungen. Bitte später noch einmal."; continue; fi
+        svc=$(klipper_service_for "$d") || { warn "~/$name: Klipper-Dienst nicht gefunden, übersprungen"; continue; }
+        if [ "$PROBE" = 1 ]; then say "  [Probe] ~/$name: M600 ersetzen, $svc neu starten"; continue; fi
+        need_sudo
+        urun mkdir -p "$KHOME/3dartmaker-backup"
+        urun tar czf "$KHOME/3dartmaker-backup/config-$name-m600-$STAMP.tar.gz" -C "$d" config \
+            || { warn "~/$name: Sicherung fehlgeschlagen, nichts geändert"; continue; }
+        cp "$c/macros.cfg" "$WORK/m600.alt" || continue
+        m600_patch "$c" "$WORK/m600.neu" || { warn "~/$name: Makro konnte nicht ersetzt werden, nichts geändert"; continue; }
+        chmod a+x "$WORK"; chmod a+r "$WORK/m600.alt" "$WORK/m600.neu"
+        before=$(klipper_state "$port")
+        urun cp -f "$WORK/m600.neu" "$c/macros.cfg"
+        run sudo systemctl restart "$svc"
+        if klipper_wait "$port"; then ok "~/$name: neues M600, $svc neu gestartet"
+        elif [ "$before" = ready ]; then
+            urun cp -f "$WORK/m600.alt" "$c/macros.cfg"
+            run sudo systemctl restart "$svc"
+            warn "~/$name: Klipper wurde nicht bereit, die alte macros.cfg ist wieder eingespielt"
+        else warn "~/$name: geändert. Klipper war schon vorher nicht bereit, bitte in Mainsail prüfen."; fi
+    done
+}
+
 # ---------------------------------------------------------------- Befehle anlegen
 install_commands() {
     head1 "Befehl 3DArtmaker-upgrade anlegen"
@@ -1302,6 +1392,7 @@ do_upgrade() {
     upgrade_zmax
     upgrade_output_macro
     upgrade_zvel
+    upgrade_m600
 
     head1 "Betriebssystem"
     [ "$PROBE" = 1 ] || { need_sudo; sudo apt-get update -qq >>"$LOG" 2>&1; }
@@ -1333,7 +1424,7 @@ do_install() {
     apply_config
     restart_klipper
     # Behaltene Config: den Z-Max-Endstop dazu eintragen (RF2000 / RF2000 v2)
-    [ "$CONFIG_CHOICE" = keep ] && { upgrade_zmax; upgrade_output_macro; upgrade_zvel; }
+    [ "$CONFIG_CHOICE" = keep ] && { upgrade_zmax; upgrade_output_macro; upgrade_zvel; upgrade_m600; }
     install_theme
     install_commands
     local next="Fertig!\n\n"
