@@ -187,7 +187,7 @@
       <div class="pic">
         <figure>
           <img id="pic4" src="hotend_rf2000v2.jpg" alt="Dual-Kopf des RF2000 v2 mit zwei Hotends">
-          <figcaption><b>RF2000 v2:</b> Jedes Hotend sitzt in einer eigenen Klemmung mit eigener Schraube und lässt sich einzeln lösen.</figcaption>
+          <figcaption id="cap4"><b>RF2000 v2:</b> Jedes Hotend sitzt in einer eigenen Klemmung mit eigener Schraube und lässt sich einzeln lösen.</figcaption>
         </figure>
         <div>
           <p class="note hot"><b>Vorsicht heiß:</b> Düsen und Heizblöcke haben jetzt über 200 °C. Nur die Klemmschrauben anfassen, nicht die Hotends.</p>
@@ -298,7 +298,7 @@ async function poll() {
 }
 
 function setButtons() {
-  const ok = !!st && ready() && !printing() && model.dual && model.v2;
+  const ok = !!st && ready() && !printing() && model.dual;
   $('bStart').disabled = busy || !ok;
   document.querySelectorAll('.jog button').forEach(b => { b.disabled = busy || !ok || !zHomed(); });
   ['bLower', 'bTouchNext', 'bTightNext'].forEach(id => { $(id).disabled = busy || !ok; });
@@ -316,14 +316,15 @@ async function detect() {
     model.name = model.v2 ? 'RF2000 v2' : ymax && ymax < 225 ? 'RF1000' : 'RF2000';
     $('pmodel').textContent = model.name + (model.dual ? ', zwei Hotends' : ', ein Hotend');
     const g = $('gate');
-    if (!model.v2 || !model.dual) steps.forEach(s => { s.hidden = true; });
-    if (!model.dual) g.innerHTML = '<p class="note">Dieser Drucker hat nur ein Hotend. Das Ausrichten in Z ist nur bei zwei Hotends nötig.</p>';
-    else if (!model.v2) g.innerHTML = '<div class="pic" style="margin-top:10px"><figure><img src="hotend_rf2000.jpg" alt="Dual-Kopf des ' + model.name + '">'
-      + '<figcaption><b>' + model.name + ':</b> beide Hotends in einer gemeinsamen Platte.</figcaption></figure>'
-      + '<div><p class="note">Beim <b>' + model.name + '</b> sitzen beide Hotends in einer gemeinsamen Platte und lassen sich <b>nicht einzeln lösen</b>. '
-      + 'Das Ausrichten in Z geht deshalb hier nicht, die Längen legt die Platte fest.</p>'
-      + '<p class="muted">Liegt eine Düse trotzdem tiefer, prüfe, ob beide Hotends ganz in der Platte stecken und die Düsen gleich weit eingeschraubt sind. '
-      + 'Die Anleitung mit den Schritten gilt für den <b>RF2000 v2</b>, dort hat jedes Hotend eine eigene Klemmung.</p></div></div>';
+    if (!model.dual) {
+      steps.forEach(s => { s.hidden = true; });
+      g.innerHTML = '<p class="note">Dieser Drucker hat nur ein Hotend. Das Ausrichten in Z ist nur bei zwei Hotends nötig.</p>';
+    } else if (!model.v2) {
+      // RF1000 / RF2000: Foto des eigenen Kopfes in Schritt 4
+      $('pic4').src = 'hotend_rf2000.jpg';
+      $('pic4').alt = 'Dual-Kopf des ' + model.name + ' mit zwei Hotends';
+      $('cap4').innerHTML = '<b>' + model.name + ':</b> Dual-Kopf mit zwei Hotends. Klemmschraube(n) lösen, bis das Hotend nach unten rutschen kann.';
+    }
   } catch (e) { $('pmodel').textContent = 'Drucker nicht erreichbar: ' + e.message; }
   try {
     const n = await api('/server/database/item?namespace=mainsail&key=general.printername');

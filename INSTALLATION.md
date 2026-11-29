@@ -379,9 +379,9 @@ Die Display-Meldung braucht die `rf_display.cfg` (RF1000: `rf_display_rf1000.cfg
 > [!CAUTION]
 > **Schalte den Drucker während des Firmware-Updates nicht aus!** Bricht das Schreiben trotzdem ab, schalte den Drucker aus und wieder ein und starte das Update erneut.
 
-#### Hotends ausrichten in Z (RF2000 v2 mit zwei Hotends, ab 1.7.14)
+#### Hotends ausrichten in Z (jeder Dual mit zwei Hotends, ab 1.7.14)
 
-Das Paket bringt außerdem die Seite **Hotends ausrichten** mit. Sie steht links in Mainsail bei jedem Drucker mit zwei Hotends (`[extruder1]`), auch bei mehreren Druckern an einem Pi. Die Seite erkennt das Modell am Y-Fahrweg und zeigt das passende Foto. Beim **RF2000 v2** führt sie Schritt für Schritt durch das Ausrichten der beiden Düsen in Z:
+Das Paket bringt außerdem die Seite **Hotends ausrichten** mit. Sie steht links in Mainsail bei jedem Drucker mit zwei Hotends (`[extruder1]`), auch bei mehreren Druckern an einem Pi. Die Seite erkennt das Modell am Y-Fahrweg und zeigt das passende Foto. Bei jedem Dual (**RF1000, RF2000, RF2000 v2**) führt sie Schritt für Schritt durch das Ausrichten der beiden Düsen in Z:
 
 1. **Vorbereiten:** Homen, Bett auf Z 10, beide Düsen in die Bettmitte, Bett auf **65 °C** und **beide** Hotends auf **220 °C** heizen (änderbar). Das Bettnetz ist dabei aus.
 2. **Durchheizen:** Sind alle Temperaturen erreicht, läuft eine Wartezeit von **2 Minuten**.
@@ -389,7 +389,7 @@ Das Paket bringt außerdem die Seite **Hotends ausrichten** mit. Sie steht links
 4. **Ausrichten:** Die Klemmschraube des anderen Hotends lösen, es rutscht auf das Bett wie das erste. Beide Düsen liegen auf, dann wieder festziehen. Beide Hotends sind dabei heiß.
 5. **Fertig:** Bett absenken, Heizungen aus, danach `bed_calibrate` (Z-Bezugspunkt und Bettnetz) und bei Bedarf `OFFSET_TEST` für den X/Y-Versatz.
 
-Der Knopf **Abbrechen** schaltet jederzeit alle Heizungen aus und fährt das Bett 10 mm weg. Beim **RF1000 und RF2000** sitzen beide Hotends in einer gemeinsamen Platte und lassen sich nicht einzeln lösen. Dort zeigt die Seite das Foto des Kopfes und erklärt, worauf du stattdessen achtest, die Schritte gibt es nicht.
+Der Knopf **Abbrechen** schaltet jederzeit alle Heizungen aus und fährt das Bett 10 mm weg.
 
 Bei mehreren Druckern an einem Pi trägt der Menüpunkt den Web-Port des Druckers (zum Beispiel `/hotend/?web=81`). Hast du in Mainsail über **Drucker** auf einen anderen Drucker umgeschaltet, wechselt die Seite deshalb selbst zu dessen Port und steuert immer den richtigen Drucker.
 
