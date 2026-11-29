@@ -871,21 +871,24 @@ gcode:
 
 
 [gcode_macro M600]
-description: Filamentwechsel-Assistent (ruft PAUSE auf, bewegt und wartet)
+description: Filamentwechsel: Druck pausieren und parken, nach dem Wechsel RESUME
 gcode:
-    ##### Parameter #####
-    {% set X = params.X|default(50)|float %}        ; X-Position zum Parken
-    {% set Y = params.Y|default(50)|float %}        ; Y-Position zum Parken
-    {% set Z = params.Z|default(10)|float %}        ; Z-Hop
+    # Orca: Drucker -> Maschinen-G-Code -> Farbwechsel-G-Code: M600
+    {% set max = printer.toolhead.axis_maximum %}
+    {% set origin = printer.gcode_move.homing_origin %}
+    {% set pos = printer.gcode_move.gcode_position %}
+    # Parkposition des Kopfes (ohne Duesenversatz): links, Bett vorne
+    {% set X = params.X|default(0)|float - origin.x %}
+    {% set Y = params.Y|default(max.y - 5)|float - origin.y %}
+    # Anheben um Z mm, hoechstens bis Z max
+    {% set Z = [pos.z + params.Z|default(10)|float, max.z - origin.z]|min %}
+    # So lange bleiben Heizung und Motoren in der Pause an (Klipper-Standard 600 s)
+    {% set T = params.TIMEOUT|default(1800)|int %}
 
-    PAUSE
-    G91
-    G1 E-5 F2700
-    G1 Z{Z} F1000
-    G90
-    G1 X{X} Y{Y} F6000
-
-    RESPOND MSG="M600: Filamentwechsel. Wechseln Sie das Filament, und rufen Sie dann RESUME auf."
+    SET_IDLE_TIMEOUT TIMEOUT={T}
+    # PAUSE zieht 1 mm zurueck, RESUME schiebt ihn wieder vor und faehrt zurueck
+    PAUSE X={X} Y={Y} Z_MIN={Z}
+    RESPOND MSG="M600: Filament wechseln (Duese bleibt heiss), etwas Filament durchschieben, dann RESUME."
 
 
 ############################
@@ -1843,18 +1846,24 @@ gcode:
 
 
 [gcode_macro M600]
-description: Filamentwechsel-Assistent (ruft PAUSE auf, bewegt und wartet)
+description: Filamentwechsel: Druck pausieren und parken, nach dem Wechsel RESUME
 gcode:
-    {% set X = params.X|default(50)|float %}
-    {% set Y = params.Y|default(50)|float %}
-    {% set Z = params.Z|default(10)|float %}
-    PAUSE
-    G91
-    G1 E-5 F2700
-    G1 Z{Z} F1000
-    G90
-    G1 X{X} Y{Y} F6000
-    RESPOND MSG="M600: Filamentwechsel. Wechseln Sie das Filament, und rufen Sie dann RESUME auf."
+    # Orca: Drucker -> Maschinen-G-Code -> Farbwechsel-G-Code: M600
+    {% set max = printer.toolhead.axis_maximum %}
+    {% set origin = printer.gcode_move.homing_origin %}
+    {% set pos = printer.gcode_move.gcode_position %}
+    # Parkposition des Kopfes (ohne Duesenversatz): links, Bett vorne
+    {% set X = params.X|default(0)|float - origin.x %}
+    {% set Y = params.Y|default(max.y - 5)|float - origin.y %}
+    # Anheben um Z mm, hoechstens bis Z max
+    {% set Z = [pos.z + params.Z|default(10)|float, max.z - origin.z]|min %}
+    # So lange bleiben Heizung und Motoren in der Pause an (Klipper-Standard 600 s)
+    {% set T = params.TIMEOUT|default(1800)|int %}
+
+    SET_IDLE_TIMEOUT TIMEOUT={T}
+    # PAUSE zieht 1 mm zurueck, RESUME schiebt ihn wieder vor und faehrt zurueck
+    PAUSE X={X} Y={Y} Z_MIN={Z}
+    RESPOND MSG="M600: Filament wechseln (Duese bleibt heiss), etwas Filament durchschieben, dann RESUME."
 `;
   if (s.hp) o += hotProbeBlock('printer.probe.last_z_result');
   return o;
@@ -1892,7 +1901,7 @@ function slicerText(s) {
     `Düse ${fmt(s.nozzle)} mm, Filament ${s.fil} mm, Extruder: ${s.dual ? '2' : s.twoin1 ? '2 (Single Extruder Multi Material)' : '1'}`
   ];
   if (s.yfront > 0) t.push(`Sperrbereich: 0x0,${fmt(s.xmax)}x0,${fmt(s.xmax)}x${fmt(s.yfront)},0x${fmt(s.yfront)}`);
-  t.push('Start-G-Code: ' + slicerStartCode(s), 'End-G-Code: PRINT_END', 'Pause-G-Code: PAUSE', 'Filamentwechsel: ' + slicerToolChange(s));
+  t.push('Start-G-Code: ' + slicerStartCode(s), 'End-G-Code: PRINT_END', 'Pause-G-Code: PAUSE', (s.dual || s.twoin1 ? 'Filamentwechsel-G-Code: ' : 'Farbwechsel-G-Code: ') + slicerToolChange(s));
   return t.join('\n');
 }
 
