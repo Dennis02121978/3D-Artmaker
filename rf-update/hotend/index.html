@@ -5,6 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hotends ausrichten in Z – 3D-Artmaker</title>
 <link rel="icon" href="logo.png">
+<script>
+  // Mehrere Drucker an einem Pi: Der Menuelink traegt den Web-Port des Druckers (?web=81). Hat Mainsail ueber
+  // die Druckerauswahl auf diesen Drucker umgeschaltet, laeuft die Seite noch unter dem Port des ersten
+  // Druckers und wuerde dessen Moonraker steuern. Dann zum richtigen Port wechseln.
+  (function () {
+    var w = new URLSearchParams(location.search).get('web');
+    var cur = location.port || (location.protocol === 'https:' ? '443' : '80');
+    if (w && /^\d+$/.test(w) && w !== cur) location.replace(location.protocol + '//' + location.hostname + ':' + w + location.pathname + '?web=' + w);
+  })();
+</script>
 <style>
   :root {
     --bg: #0b1226;
@@ -176,8 +186,8 @@
     <div class="body">
       <div class="pic">
         <figure>
-          <img src="hotend_rf2000v2.jpg" alt="Dual-Kopf des RF2000 v2 mit zwei Hotends">
-          <figcaption>RF2000 v2: Jedes Hotend sitzt in einer eigenen Klemmung und lässt sich einzeln lösen.</figcaption>
+          <img id="pic4" src="hotend_rf2000v2.jpg" alt="Dual-Kopf des RF2000 v2 mit zwei Hotends">
+          <figcaption><b>RF2000 v2:</b> Jedes Hotend sitzt in einer eigenen Klemmung mit eigener Schraube und lässt sich einzeln lösen.</figcaption>
         </figure>
         <div>
           <p class="note hot"><b>Vorsicht heiß:</b> Düsen und Heizblöcke haben jetzt über 200 °C. Nur die Klemmschrauben anfassen, nicht die Hotends.</p>
@@ -213,7 +223,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const steps = [...document.querySelectorAll('.step')];
-let st = null, model = { dual: false, v2: false }, soakEnd = 0, dmsBase = null, busy = false;
+let st = null, model = { dual: false, v2: false, name: '' }, soakEnd = 0, dmsBase = null, busy = false;
 
 function msg(text, kind) { const m = $('msg'); m.textContent = text || ''; m.className = kind || ''; }
 function open(n) {
@@ -302,10 +312,18 @@ async function detect() {
     const ymax = cfg.stepper_y ? +cfg.stepper_y.position_max : 0;
     model.dual = !!cfg.extruder1;
     model.v2 = ymax >= 280;
-    $('pmodel').textContent = (model.v2 ? 'RF2000 v2' : 'RF1000 / RF2000') + (model.dual ? ', zwei Hotends' : ', ein Hotend');
+    // Y-Fahrweg: RF2000 v2 ab 280, RF2000 227, RF1000 223 (Configs aus dem Config Creator)
+    model.name = model.v2 ? 'RF2000 v2' : ymax && ymax < 225 ? 'RF1000' : 'RF2000';
+    $('pmodel').textContent = model.name + (model.dual ? ', zwei Hotends' : ', ein Hotend');
     const g = $('gate');
+    if (!model.v2 || !model.dual) steps.forEach(s => { s.hidden = true; });
     if (!model.dual) g.innerHTML = '<p class="note">Dieser Drucker hat nur ein Hotend. Das Ausrichten in Z ist nur bei zwei Hotends nötig.</p>';
-    else if (!model.v2) g.innerHTML = '<p class="note">Beim <b>RF1000 und RF2000</b> sitzen beide Hotends in einem gemeinsamen Block und lassen sich nicht einzeln lösen. Diese Ausrichtung geht nur am <b>RF2000 v2</b>.</p>';
+    else if (!model.v2) g.innerHTML = '<div class="pic" style="margin-top:10px"><figure><img src="hotend_rf2000.jpg" alt="Dual-Kopf des ' + model.name + '">'
+      + '<figcaption><b>' + model.name + ':</b> beide Hotends in einer gemeinsamen Platte.</figcaption></figure>'
+      + '<div><p class="note">Beim <b>' + model.name + '</b> sitzen beide Hotends in einer gemeinsamen Platte und lassen sich <b>nicht einzeln lösen</b>. '
+      + 'Das Ausrichten in Z geht deshalb hier nicht, die Längen legt die Platte fest.</p>'
+      + '<p class="muted">Liegt eine Düse trotzdem tiefer, prüfe, ob beide Hotends ganz in der Platte stecken und die Düsen gleich weit eingeschraubt sind. '
+      + 'Die Anleitung mit den Schritten gilt für den <b>RF2000 v2</b>, dort hat jedes Hotend eine eigene Klemmung.</p></div></div>';
   } catch (e) { $('pmodel').textContent = 'Drucker nicht erreichbar: ' + e.message; }
   try {
     const n = await api('/server/database/item?namespace=mainsail&key=general.printername');

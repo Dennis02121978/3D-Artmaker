@@ -39,8 +39,10 @@ NAVI_ITEM = {
 
 
 # Seite "Hotends ausrichten in Z" (statisch, spricht mit dem Moonraker des jeweiligen Druckers).
-# Sie kommt in jede Mainsail-Seite von nginx (auch die von rf-multi), ins Menue aber nur beim
-# RF2000 v2 mit zwei Hotends: nur dort lassen sich die Hotends einzeln loesen.
+# Sie kommt in jede Mainsail-Seite von nginx (auch die von rf-multi) und ins Menue jedes Druckers mit
+# zwei Hotends. Der Link traegt den Web-Port des Druckers (?web=81), damit die Seite auch dann den
+# richtigen Drucker steuert, wenn Mainsail ueber die Druckerauswahl auf einen anderen Drucker umgeschaltet
+# ist. Die Seite selbst erklaert, ob die Hotends einzeln loesbar sind (RF2000 v2) oder nicht (RF2000).
 HOTEND_DIR = "/usr/share/rf-update-hotend/"
 HOTEND_BEGIN = "    # BEGIN rf-hotend\n"
 HOTEND_END = "    # END rf-hotend\n"
@@ -105,28 +107,68 @@ def data_dirs(user):
 
 
 def needs_hotend(data):
-    """RF2000 v2 mit zwei Hotends: [extruder1] und Y-Fahrweg ab 280 mm (RF2000 / RF1000: 223 bis 227)."""
+    """Drucker mit zwei Hotends ([extruder1] in der printer.cfg)."""
     try:
         with open(data + "/config/printer.cfg", encoding="utf-8", errors="replace") as f:
             text = f.read().split("\n#*# <")[0]
     except OSError:
         return False
-    if not re.search(r"(?m)^\[extruder1\]", text):
-        return False
-    m = re.search(r"(?ms)^\[stepper_y\][ \t]*$(.*?)(?=^\[|\Z)", text)
-    v = m and re.search(r"(?m)^position_max[ \t]*[:=][ \t]*([0-9.]+)", m.group(1))
-    return bool(v) and float(v.group(1)) >= 280
+    return bool(re.search(r"(?m)^\[extruder1\]", text))
+
+
+def moonraker_port(data):
+    try:
+        with open(data + "/config/moonraker.conf", encoding="utf-8", errors="replace") as f:
+            text = f.read()
+    except OSError:
+        return 7125
+    m = re.search(r"(?ms)^\[server\][ \t]*$(.*?)(?=^\[|\Z)", text)
+    v = m and re.search(r"(?m)^port[ \t]*[:=][ \t]*(\d+)", m.group(1))
+    return int(v.group(1)) if v else 7125
+
+
+def web_ports():
+    """Moonraker-Port -> Web-Port (listen) der Mainsail-Seite in nginx, die zu ihm fuehrt."""
+    upstreams = {}
+    texts = {}
+    for path in mainsail_sites() + glob.glob("/etc/nginx/conf.d/*.conf"):
+        try:
+            with open(path) as f:
+                texts[path] = f.read()
+        except OSError:
+            continue
+        for name, body in re.findall(r"(?ms)^upstream[ \t]+(\S+)[ \t]*\{(.*?)\}", texts[path]):
+            port = re.search(r"server[ \t]+[^:;\s]+:(\d+)", body)
+            if port:
+                upstreams[name] = int(port.group(1))
+    result = {}
+    for path in mainsail_sites():
+        text = texts.get(path, "")
+        listen = re.search(r"(?m)^[ \t]*listen[ \t]+(\d+)", text)
+        up = re.search(r"proxy_pass[ \t]+http://([\w.-]+)/websocket", text)
+        if listen and up and up.group(1) in upstreams:
+            result.setdefault(upstreams[up.group(1)], int(listen.group(1)))
+    return result
+
+
+def is_hotend_item(item):
+    return str(item.get("href", "")).startswith(HOTEND_HREF)
 
 
 def install_hotend_navi(user):
+    ports = web_ports()
     for data in data_dirs(user):
         theme, path = data + "/config/.theme", data + "/config/.theme/navi.json"
-        items = [i for i in read_navi(path) if i.get("href") != HOTEND_HREF]
+        items = [i for i in read_navi(path) if not is_hotend_item(i)]
         if needs_hotend(data):
             if not os.path.isdir(theme):
                 os.makedirs(theme)
                 shutil.chown(theme, user, user)
-            write_navi(path, items + [HOTEND_ITEM], user)
+            item = dict(HOTEND_ITEM)
+            web = ports.get(moonraker_port(data))
+            if web:
+                item["href"] = "%s?web=%d" % (HOTEND_HREF, web)
+            write_navi(path, items + [item], user)
         elif os.path.exists(path) and len(items) != len(read_navi(path)):
             write_navi(path, items, user)
 
@@ -136,7 +178,7 @@ def remove_hotend_navi(user):
         path = data + "/config/.theme/navi.json"
         if not os.path.exists(path):
             continue
-        items = [i for i in read_navi(path) if i.get("href") != HOTEND_HREF]
+        items = [i for i in read_navi(path) if not is_hotend_item(i)]
         if len(items) != len(read_navi(path)):
             write_navi(path, items, user)
 
