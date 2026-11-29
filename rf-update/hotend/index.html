@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hotends ausrichten in Z – 3D-Artmaker</title>
+<link rel="icon" href="logo.png">
+<style>
+  :root {
+    --bg: #0b1226;
+    --panel: #121d3a;
+    --line: #26386b;
+    --text: #e8edf9;
+    --muted: #9aa8cc;
+    --accent: #2f6bff;
+    --ok: #2eb872;
+    --warn: #f2a93b;
+    --bad: #e5484d;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.5 Roboto, "Segoe UI", Arial, sans-serif;
+    display: flex;
+    gap: 20px;
+    padding: 20px;
+    align-items: flex-start;
+  }
+  aside {
+    flex: 0 0 270px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    position: sticky;
+    top: 20px;
+  }
+  main { flex: 1 1 auto; display: flex; flex-direction: column; gap: 16px; max-width: 900px; min-width: 0; }
+  .logo { background: #fff; border-radius: 10px; padding: 14px; text-align: center; box-shadow: 0 2px 10px rgba(0, 0, 0, .5); }
+  .logo img { width: 100%; height: auto; display: block; }
+  .box { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .box h1 { font-size: 16px; margin: 0 0 8px; }
+  .box p { margin: 0 0 8px; color: var(--muted); }
+  .box p:last-child { margin-bottom: 0; }
+  a { color: #8fb0ff; }
+  table.st { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  table.st td { padding: 3px 0; }
+  table.st td:last-child { text-align: right; }
+  .muted { color: var(--muted); }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 12px; border: 1px solid var(--line); }
+  .pill.ok { border-color: var(--ok); color: var(--ok); }
+  .pill.warn { border-color: var(--warn); color: var(--warn); }
+  .pill.bad { border-color: var(--bad); color: var(--bad); }
+  h2.title { font-size: 20px; margin: 0; }
+  .step { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 0; overflow: hidden; }
+  .step > header { display: flex; align-items: center; gap: 12px; padding: 12px 16px; cursor: pointer; }
+  .step > header .num { flex: 0 0 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--line); font-weight: 600; }
+  .step > header h3 { margin: 0; font-size: 15px; flex: 1; }
+  .step .body { display: none; padding: 0 16px 16px 56px; }
+  .step.open .body { display: block; }
+  .step.open > header .num { background: var(--accent); }
+  .step.done > header .num { background: var(--ok); }
+  .step .body p { margin: 0 0 10px; }
+  .step .body ul, .step .body ol { margin: 0 0 10px; padding-left: 20px; }
+  .step .body li { margin-bottom: 4px; }
+  button {
+    font: inherit; color: #fff; background: var(--accent); border: 0; border-radius: 6px;
+    padding: 8px 14px; cursor: pointer; margin: 0 6px 6px 0;
+  }
+  button.sec { background: #24345f; }
+  button.danger { background: var(--bad); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 10px; }
+  .row label { color: var(--muted); }
+  input[type=number] { width: 80px; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
+  .jog { display: grid; grid-template-columns: repeat(4, auto); gap: 6px; justify-content: start; margin: 6px 0 12px; }
+  .jog button { margin: 0; min-width: 92px; }
+  .note { border-left: 3px solid var(--warn); background: rgba(242, 169, 59, .08); padding: 8px 12px; border-radius: 0 6px 6px 0; margin: 0 0 10px; }
+  .hot { border-left-color: var(--bad); background: rgba(229, 72, 77, .08); }
+  .big { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .pic { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+  .pic figure { margin: 0; flex: 0 0 240px; }
+  .pic figure img { width: 100%; border-radius: 8px; border: 1px solid var(--line); display: block; }
+  .pic figcaption { color: var(--muted); font-size: 12px; margin-top: 4px; }
+  .pic > div { flex: 1 1 260px; }
+  #msg { min-height: 20px; }
+  #msg.err { color: var(--bad); }
+  #msg.ok { color: var(--ok); }
+  @media (max-width: 820px) { body { flex-direction: column; } aside { position: static; flex: none; width: 100%; } .step .body { padding-left: 16px; } }
+</style>
+</head>
+<body>
+<aside>
+  <div class="logo"><a href="/"><img src="logo.png" alt="3D-Artmaker"></a></div>
+  <div class="box">
+    <h1 id="pname">Drucker</h1>
+    <p id="pmodel">wird gelesen …</p>
+    <table class="st">
+      <tr><td>Zustand</td><td id="sState">–</td></tr>
+      <tr><td>Bett</td><td id="sBed">–</td></tr>
+      <tr><td>Hotend 1 (T0)</td><td id="sT0">–</td></tr>
+      <tr><td>Hotend 2 (T1)</td><td id="sT1">–</td></tr>
+      <tr><td>Z</td><td id="sZ">–</td></tr>
+      <tr><td>DMS-Kraft</td><td id="sDms">–</td></tr>
+    </table>
+  </div>
+  <div class="box">
+    <button class="danger" id="bAbort" style="width:100%;margin:0">Abbrechen: Heizungen aus</button>
+    <p style="margin-top:8px">Schaltet alle Heizungen aus und fährt das Bett 10 mm von den Düsen weg.</p>
+  </div>
+  <div class="box"><p><a href="/">← Zurück zu Mainsail</a></p></div>
+</aside>
+
+<main>
+  <div class="box">
+    <h2 class="title">Hotends ausrichten in Z</h2>
+    <p style="margin-top:8px">Bei zwei Hotends müssen beide Düsen gleich weit nach unten ragen, sonst schleift die tiefere Düse über das Teil oder die höhere druckt in die Luft. Die Seite führt dich Schritt für Schritt durch: heiß ausrichten, beide Düsen auf das Bett legen, festziehen.</p>
+    <div id="gate"></div>
+    <div id="msg"></div>
+  </div>
+
+  <section class="step open" data-step="1">
+    <header><span class="num">1</span><h3>Vorbereiten, Homen und Aufheizen</h3></header>
+    <div class="body">
+      <ul>
+        <li>Es darf <b>kein Druck</b> laufen, das Bett muss <b>leer</b> sein.</li>
+        <li>Beide Düsen sollten sauber sein. Hängt Filament an der Spitze, vorher abnehmen.</li>
+        <li>Du brauchst den passenden Inbusschlüssel für die Klemmschrauben der Hotends.</li>
+      </ul>
+      <div class="row">
+        <label>Bett <input type="number" id="tBed" value="65" min="0" max="110"> °C</label>
+        <label>Hotends <input type="number" id="tHot" value="220" min="150" max="280"> °C</label>
+      </div>
+      <p class="muted">Der Drucker fährt Home, senkt das Bett auf Z 10 ab, fährt mit beiden Düsen in die Bettmitte und heizt Bett und <b>beide</b> Hotends auf. Das Bettnetz wird dafür ausgeschaltet, beim nächsten Druck lädt PRINT_START es wieder.</p>
+      <button id="bStart">Start: Homen, zur Mitte fahren und aufheizen</button>
+    </div>
+  </section>
+
+  <section class="step" data-step="2">
+    <header><span class="num">2</span><h3>Durchheizen lassen (2 Minuten)</h3></header>
+    <div class="body">
+      <p>Erst wenn Bett und beide Hotends ihre Temperatur erreicht haben, läuft die Wartezeit. In dieser Zeit dehnen sich Hotend, Düse und Bett vollständig aus. Kalt ausgerichtet wären die Düsen beim Drucken nicht mehr gleich lang.</p>
+      <div class="big" id="soak">warte auf Temperatur …</div>
+      <p class="muted" id="soakHint" style="margin-top:6px"></p>
+      <button id="bSoakNext" disabled>Weiter zu Schritt 3</button>
+    </div>
+  </section>
+
+  <section class="step" data-step="3">
+    <header><span class="num">3</span><h3>Bett langsam an die Düsen fahren</h3></header>
+    <div class="body">
+      <p>Fahre das Bett in kleinen Schritten an die Düsen, bis die <b>tiefere Düse das Bett gerade berührt</b>. Nicht weiter drücken.</p>
+      <ul>
+        <li>Erst grob bis etwa Z 1, dann nur noch mit 0,05 und 0,01 mm.</li>
+        <li>Die Berührung erkennst du am DMS (Wägezelle): Die <b>DMS-Kraft</b> links steigt deutlich, sobald die Düse aufliegt. Hier steht die Änderung seit Beginn von Schritt 3:</li>
+      </ul>
+      <div class="big" id="dmsDelta">–</div>
+      <p class="muted">Ohne DMS-Anzeige: ein Blatt Papier unter die tiefere Düse legen, es soll sich gerade noch mit leichtem Widerstand bewegen lassen. Danach das Papier entfernen und 0,1 mm weiter fahren.</p>
+      <div class="jog">
+        <button data-z="-1">näher 1 mm</button>
+        <button data-z="-0.1">näher 0,1</button>
+        <button data-z="-0.05">näher 0,05</button>
+        <button data-z="-0.01">näher 0,01</button>
+        <button class="sec" data-z="1">weg 1 mm</button>
+        <button class="sec" data-z="0.1">weg 0,1</button>
+        <button class="sec" data-z="0.05">weg 0,05</button>
+        <button class="sec" data-z="0.01">weg 0,01</button>
+      </div>
+      <button id="bTouchNext">Die tiefere Düse liegt auf: weiter</button>
+    </div>
+  </section>
+
+  <section class="step" data-step="4">
+    <header><span class="num">4</span><h3>Zweites Hotend lösen, auf das Bett rutschen lassen, festziehen</h3></header>
+    <div class="body">
+      <div class="pic">
+        <figure>
+          <img src="hotend_rf2000v2.jpg" alt="Dual-Kopf des RF2000 v2 mit zwei Hotends">
+          <figcaption>RF2000 v2: Jedes Hotend sitzt in einer eigenen Klemmung und lässt sich einzeln lösen.</figcaption>
+        </figure>
+        <div>
+          <p class="note hot"><b>Vorsicht heiß:</b> Düsen und Heizblöcke haben jetzt über 200 °C. Nur die Klemmschrauben anfassen, nicht die Hotends.</p>
+          <ol>
+            <li>Löse die <b>Klemmschraube des Hotends, das noch nicht aufliegt</b>, nur so weit, dass es sich bewegen kann. Beide Hotends bleiben dabei heiß.</li>
+            <li>Das Hotend rutscht durch sein Gewicht nach unten, bis seine Düse wie die erste auf dem Bett aufliegt. Hilf bei Bedarf mit leichtem Druck von oben nach, nicht mit Kraft.</li>
+            <li>Sitzt es schief oder klemmt, kannst du auch beide Klemmschrauben lösen, sodass beide Düsen lose auf dem Bett stehen.</li>
+            <li>Jetzt liegen <b>beide Düsen auf dem Bett</b>. Ziehe die Klemmschraube(n) wieder <b>fest</b>, ohne das Hotend dabei anzuheben.</li>
+          </ol>
+          <p class="muted">Damit sind beide Düsen in Z gleich lang.</p>
+          <button id="bTightNext">Festgezogen: weiter</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="step" data-step="5">
+    <header><span class="num">5</span><h3>Fertig: Bett absenken und nachkalibrieren</h3></header>
+    <div class="body">
+      <p>Das Bett fährt 10 mm von den Düsen weg. Danach entscheidest du, ob die Heizungen aus sollen.</p>
+      <button id="bLower">Bett 10 mm absenken</button>
+      <button class="sec" id="bOff">Heizungen aus</button>
+      <p style="margin-top:10px"><b>Danach unbedingt:</b></p>
+      <ul>
+        <li>Den Z-Bezugspunkt und das Bettnetz neu einmessen, weil sich die Düsenhöhe geändert hat: Makro <b>bed_calibrate</b> in Mainsail.</li>
+        <li>Den X/Y-Versatz der zweiten Düse mit <b>OFFSET_TEST</b> prüfen, falls ein Hotend beim Lösen verrutscht ist.</li>
+      </ul>
+    </div>
+  </section>
+</main>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const steps = [...document.querySelectorAll('.step')];
+let st = null, model = { dual: false, v2: false }, soakEnd = 0, dmsBase = null, busy = false;
+
+function msg(text, kind) { const m = $('msg'); m.textContent = text || ''; m.className = kind || ''; }
+function open(n) {
+  steps.forEach(s => {
+    const k = +s.dataset.step;
+    s.classList.toggle('open', k === n);
+    s.classList.toggle('done', k < n);
+  });
+  if (n === 3) dmsBase = dms();
+  sessionStorage.setItem('rf-hotend-step', n);
+}
+steps.forEach(s => s.querySelector('header').addEventListener('click', () => open(+s.dataset.step)));
+
+async function api(path, body) {
+  const r = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.error) throw new Error((j.error && j.error.message) || ('HTTP ' + r.status));
+  return j.result;
+}
+async function gcode(script, text) {
+  if (busy) return false;
+  busy = true; setButtons(); msg(text || 'läuft …');
+  try { await api('/printer/gcode/script', { script }); msg('erledigt', 'ok'); return true; }
+  catch (e) { msg('Klipper meldet: ' + e.message, 'err'); return false; }
+  finally { busy = false; setButtons(); }
+}
+
+const Q = 'toolhead=position,homed_axes,axis_maximum,axis_minimum&extruder=temperature,target&extruder1=temperature,target'
+  + '&heater_bed=temperature,target&print_stats=state&webhooks=state&gcode_macro%20T1=offset_x&temperature_sensor%20Digits=temperature&load_cell=last_force';
+const t = h => h ? `${h.temperature.toFixed(1)} / ${Math.round(h.target)} °C` : '–';
+// DMS: Kraft der Waegezelle in g (load_cell), aeltere Configs zeigen die Digits als Temperatursensor
+const dmsUnit = () => st && st.load_cell ? ' g' : '';
+const dms = () => !st ? null : st.load_cell ? st.load_cell.last_force
+  : st['temperature_sensor Digits'] ? st['temperature_sensor Digits'].temperature : null;
+const printing = () => st && ['printing', 'paused'].includes(st.print_stats && st.print_stats.state);
+const ready = () => st && st.webhooks && st.webhooks.state === 'ready';
+const zHomed = () => st && st.toolhead && st.toolhead.homed_axes.includes('z');
+function hot() {
+  if (!st) return false;
+  const ok = h => h && h.target > 0 && h.temperature >= h.target - 2;
+  return ok(st.heater_bed) && ok(st.extruder) && ok(st.extruder1);
+}
+
+async function poll() {
+  try {
+    st = (await api('/printer/objects/query?' + Q)).status;
+  } catch (e) { st = null; }
+  const s = st || {};
+  $('sState').innerHTML = !st ? '<span class="pill bad">keine Verbindung</span>'
+    : !ready() ? `<span class="pill bad">${s.webhooks.state}</span>`
+    : printing() ? '<span class="pill warn">Druck läuft</span>' : '<span class="pill ok">bereit</span>';
+  $('sBed').textContent = t(s.heater_bed); $('sT0').textContent = t(s.extruder); $('sT1').textContent = t(s.extruder1);
+  $('sZ').textContent = s.toolhead ? (zHomed() ? s.toolhead.position[2].toFixed(2) + ' mm' : 'nicht gehomt') : '–';
+  const d = dms();
+  if (dmsBase === null && d !== null && document.querySelector('.step.open').dataset.step === '3') dmsBase = d;
+  $('sDms').textContent = d === null ? 'nicht vorhanden' : Math.round(d) + dmsUnit();
+  $('dmsDelta').textContent = d === null ? 'keine DMS-Anzeige' : dmsBase === null ? '–' : (d - dmsBase >= 0 ? '+' : '') + Math.round(d - dmsBase) + dmsUnit();
+  // Durchheizen
+  if (hot()) {
+    if (!soakEnd) soakEnd = Date.now() + 120000;
+    const left = Math.max(0, Math.round((soakEnd - Date.now()) / 1000));
+    $('soak').textContent = left ? `noch ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} min` : 'durchgeheizt';
+    $('soakHint').textContent = left ? 'Temperaturen erreicht, Wartezeit läuft.' : 'Du kannst weitermachen.';
+    $('bSoakNext').disabled = left > 0;
+  } else {
+    soakEnd = 0;
+    $('soak').textContent = 'warte auf Temperatur …';
+    $('soakHint').textContent = st && st.heater_bed && st.heater_bed.target > 0 ? 'Heizt auf. Die 2 Minuten beginnen, wenn alles warm ist.' : 'Die Heizungen sind aus. Starte in Schritt 1.';
+    $('bSoakNext').disabled = true;
+  }
+  setButtons();
+}
+
+function setButtons() {
+  const ok = !!st && ready() && !printing() && model.dual && model.v2;
+  $('bStart').disabled = busy || !ok;
+  document.querySelectorAll('.jog button').forEach(b => { b.disabled = busy || !ok || !zHomed(); });
+  ['bLower', 'bTouchNext', 'bTightNext'].forEach(id => { $(id).disabled = busy || !ok; });
+  $('bOff').disabled = busy || !st || !ready();
+  $('bAbort').disabled = !st || !ready();
+}
+
+async function detect() {
+  try {
+    const cfg = (await api('/printer/objects/query?configfile=settings')).status.configfile.settings;
+    const ymax = cfg.stepper_y ? +cfg.stepper_y.position_max : 0;
+    model.dual = !!cfg.extruder1;
+    model.v2 = ymax >= 280;
+    $('pmodel').textContent = (model.v2 ? 'RF2000 v2' : 'RF1000 / RF2000') + (model.dual ? ', zwei Hotends' : ', ein Hotend');
+    const g = $('gate');
+    if (!model.dual) g.innerHTML = '<p class="note">Dieser Drucker hat nur ein Hotend. Das Ausrichten in Z ist nur bei zwei Hotends nötig.</p>';
+    else if (!model.v2) g.innerHTML = '<p class="note">Beim <b>RF1000 und RF2000</b> sitzen beide Hotends in einem gemeinsamen Block und lassen sich nicht einzeln lösen. Diese Ausrichtung geht nur am <b>RF2000 v2</b>.</p>';
+  } catch (e) { $('pmodel').textContent = 'Drucker nicht erreichbar: ' + e.message; }
+  try {
+    const n = await api('/server/database/item?namespace=mainsail&key=general.printername');
+    if (n && n.value) $('pname').textContent = n.value;
+  } catch (e) { /* ohne Namen */ }
+}
+
+$('bStart').onclick = async () => {
+  if (!confirm('Bett leer und kein Druck aktiv? Der Drucker fährt jetzt Home und heizt auf.')) return;
+  const bed = Math.min(110, Math.max(0, +$('tBed').value || 65));
+  const tool = Math.min(280, Math.max(150, +$('tHot').value || 220));
+  if (!st || !st.toolhead) { msg('Kein Status vom Drucker, bitte kurz warten.', 'err'); return; }
+  const th = st.toolhead, off = Math.abs((st['gcode_macro T1'] || {}).offset_x || 0);
+  // Mitte zwischen beiden Duesen ueber der Bettmitte
+  const cx = Math.max(0, Math.round((th.axis_maximum[0] - off) / 2));
+  const cy = Math.max(0, Math.round(th.axis_maximum[1] / 2));
+  const ok = await gcode([
+    `M140 S${bed}`, `M104 T0 S${tool}`, `M104 T1 S${tool}`,
+    'G28', 'BED_MESH_CLEAR', 'T0', 'SET_GCODE_OFFSET X=0 Y=0 MOVE=0', 'G90',
+    'G1 Z10 F600', `G1 X${cx} Y${cy} F6000`, 'M400',
+    `RESPOND MSG="Hotends ausrichten: Bett ${bed} C, Hotends ${tool} C, X${cx} Y${cy}"`
+  ].join('\n'), 'Home, Fahrt zur Mitte und Aufheizen …');
+  if (ok) { soakEnd = 0; open(2); }
+};
+$('bSoakNext').onclick = () => open(3);
+document.querySelectorAll('.jog button').forEach(b => b.onclick = () => {
+  const dz = +b.dataset.z;
+  gcode(['G91', `G1 Z${dz} F${Math.abs(dz) >= 1 ? 300 : 60}`, 'G90', 'M400'].join('\n'), 'fahre …');
+});
+$('bTouchNext').onclick = () => open(4);
+$('bTightNext').onclick = () => open(5);
+$('bLower').onclick = () => gcode(['G91', 'G1 Z10 F300', 'G90'].join('\n'), 'Bett wird abgesenkt …');
+$('bOff').onclick = () => gcode(['M104 T0 S0', 'M104 T1 S0', 'M140 S0'].join('\n'), 'Heizungen aus …');
+$('bAbort').onclick = async () => {
+  // Auch waehrend ein anderer Befehl laeuft: Klipper fuehrt es direkt danach aus
+  const lift = zHomed() ? ['G91', 'G1 Z10 F300', 'G90'] : [];
+  msg('Abbruch: Heizungen aus …');
+  try { await api('/printer/gcode/script', { script: ['M104 T0 S0', 'M104 T1 S0', 'M140 S0', ...lift].join('\n') }); msg('Abgebrochen, Heizungen sind aus.', 'ok'); }
+  catch (e) { msg('Klipper meldet: ' + e.message, 'err'); }
+  soakEnd = 0; open(1);
+};
+
+detect().then(() => { poll(); setInterval(poll, 1000); });
+const saved = +sessionStorage.getItem('rf-hotend-step');
+if (saved >= 1 && saved <= 5) open(saved);
+</script>
+</body>
+</html>
