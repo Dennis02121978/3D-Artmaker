@@ -15,8 +15,8 @@ const SIZES = {
 const YHOME = { rf1000: 22, rf2000: 18, rf2000v2: 5 };
 // Marlin (Slicer-Nullpunkt): am RF2000 mit Marlin gemessen 22 mm -> Sperrbereich 0x22,200x22,200x27,0x27
 const YHOME_MARLIN = { rf1000: 22, rf2000: 22, rf2000v2: 5 };
-// Marlin: bedruckbare Bettbreite im Slicer (RF1000/RF2000 Single 240, Dual 200 mm)
-const BEDX_MARLIN = { single: { rf1000: 240, rf2000: 240, rf2000v2: 200 }, dual: { rf1000: 200, rf2000: 200, rf2000v2: 200 } };
+// Marlin: bedruckbare Bettbreite im Slicer (RF1000 Single 240 / Dual 200, RF2000 210, RF2000 v2 200 mm)
+const BEDX_MARLIN = { single: { rf1000: 240, rf2000: 210, rf2000v2: 200 }, dual: { rf1000: 200, rf2000: 210, rf2000v2: 200 } };
 const MESHY = { rf1000: 220, rf2000: 220, rf2000v2: 275 };
 const YFRONT = { rf1000: 15, rf2000: 15, rf2000v2: 15 };
 // Z-Endstop: RF1000 mechanischer Endschalter, RF2000/RF2000v2 Lichtschranke
@@ -29,8 +29,8 @@ const ZMAX = 190;
 const ZMAX_MODEL = { rf2000v2: 180 };
 // Marlin RFxxxx: Bauraum wie RF Repetier (RF1000.h / RF2000.h / RF2000v2.h), 0 = Schalter
 const SIZES_MARLIN = {
-  single: { rf1000: [240, 245, false], rf2000: [240, 245, true], rf2000v2: [230, 290, true] },
-  dual:   { rf1000: [200, 245, false], rf2000: [200, 245, true], rf2000v2: [170, 290, true] }
+  single: { rf1000: [240, 245, false], rf2000: [210, 245, true], rf2000v2: [200, 290, true] },
+  dual:   { rf1000: [200, 245, false], rf2000: [210, 245, true], rf2000v2: [200, 290, true] }
 };
 const ZMAX_MARLIN = { rf1000: 200, rf2000: 200, rf2000v2: 180 };
 
