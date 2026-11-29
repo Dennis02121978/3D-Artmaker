@@ -3,9 +3,11 @@
 // Nicht von Hand aendern, sondern im Creator und danach sync_files.py ausfuehren.
 // Aufruf: qjs --std rf_generator.js BEFEHL ...  oder  node rf_generator.js BEFEHL ...
 'use strict';
-// [X max, Y-Fahrweg ab Home-Schalter, LED], am Drucker gemessen
+// [X max, Y-Fahrweg ab Home-Schalter, LED]. X max ist der Fahrweg des Schlittens. Reiner Single (ein Hotend,
+// eine Halterung): Werte aus RF Repetier X_MAX_LENGTH_PRINT (RF1000 245, RF2000 230, RF2000 v2 230), weil das
+// Hotend dort an einer anderen Stelle sitzt. Dual und Dual-Schlitten: am Drucker gemessen.
 const SIZES = {
-  single: { rf1000: [240, 245, false], rf2000: [210, 245, true], rf2000v2: [200, 295, true] },
+  single: { rf1000: [245, 245, false], rf2000: [230, 245, true], rf2000v2: [230, 295, true] },
   dual:   { rf1000: [200, 245, false], rf2000: [210, 245, true], rf2000v2: [200, 295, true] }
 };
 // Y: Y=0 ist die Vorderkante des Betts. Beim Home-Schalter steht die Duese YHOME mm davor (am Drucker gemessen).
@@ -15,8 +17,8 @@ const SIZES = {
 const YHOME = { rf1000: 22, rf2000: 18, rf2000v2: 5 };
 // Marlin (Slicer-Nullpunkt): am RF2000 mit Marlin gemessen 22 mm -> Sperrbereich 0x22,200x22,200x27,0x27
 const YHOME_MARLIN = { rf1000: 22, rf2000: 22, rf2000v2: 5 };
-// Marlin: bedruckbare Bettbreite im Slicer (RF1000 Single 240 / Dual 200, RF2000 210, RF2000 v2 200 mm)
-const BEDX_MARLIN = { single: { rf1000: 240, rf2000: 210, rf2000v2: 200 }, dual: { rf1000: 200, rf2000: 210, rf2000v2: 200 } };
+// Marlin: bedruckbare Bettbreite im Slicer (Single RF1000 245, RF2000 230, RF2000 v2 230 / Dual RF1000 200, RF2000 210, RF2000 v2 200 mm)
+const BEDX_MARLIN = { single: { rf1000: 245, rf2000: 230, rf2000v2: 230 }, dual: { rf1000: 200, rf2000: 210, rf2000v2: 200 } };
 const MESHY = { rf1000: 220, rf2000: 220, rf2000v2: 275 };
 const YFRONT = { rf1000: 15, rf2000: 15, rf2000v2: 15 };
 // Z-Endstop: RF1000 mechanischer Endschalter, RF2000/RF2000v2 Lichtschranke
@@ -29,7 +31,7 @@ const ZMAX = 190;
 const ZMAX_MODEL = { rf2000v2: 180 };
 // Marlin RFxxxx: Bauraum wie RF Repetier (RF1000.h / RF2000.h / RF2000v2.h), 0 = Schalter
 const SIZES_MARLIN = {
-  single: { rf1000: [240, 245, false], rf2000: [210, 245, true], rf2000v2: [200, 290, true] },
+  single: { rf1000: [245, 245, false], rf2000: [230, 245, true], rf2000v2: [230, 290, true] },
   dual:   { rf1000: [200, 245, false], rf2000: [210, 245, true], rf2000v2: [200, 290, true] }
 };
 const ZMAX_MARLIN = { rf1000: 200, rf2000: 200, rf2000v2: 180 };
