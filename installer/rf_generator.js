@@ -99,8 +99,9 @@ function stateFrom(f) {
   const yhome = marlin ? 0 : yoff, ymax = ytravel - yhome;
   const useOff = dual || dualcar;
   // Dual-Schlitten: am X-Schalter steht die linke Duese (T0) auf X 0, die rechte auf X = Versatz.
-  // T0 erreicht X 0..xmax-Versatz, T1 Versatz..xmax (xmax = Breite, die beide Duesen zusammen erreichen).
-  const t0xmax = useOff ? Math.round((xmax - Math.abs(num('offx', 35))) * 100) / 100 : xmax;
+  // Klipper: T0 erreicht X 0..xmax-Versatz, T1 Versatz..xmax (xmax = Breite, die beide Duesen zusammen erreichen).
+  // Marlin: xmax ist der Fahrweg des Schlittens, unabhaengig vom Versatz: T0 0..xmax, T1 Versatz..xmax+Versatz.
+  const t0xmax = useOff && !marlin ? Math.round((xmax - Math.abs(num('offx', 35))) * 100) / 100 : xmax;
   // Mehrere Drucker an einem Pi (Paket rf-multi): Drucker 2 bis 4 haben einen eigenen Ordner. SKIPR: immer einer.
   const pcount = skipr ? 1 : Math.min(4, Math.max(1, parseInt(f.pcount, 10) || 1));
   const pnum = pcount === 1 ? 1 : Math.min(pcount, Math.max(1, parseInt(f.pnum, 10) || 1));
