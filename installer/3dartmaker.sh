@@ -1347,15 +1347,24 @@ if not m:
     sys.exit(1)
 sec = m.group(0)
 d = re.search(r"(?m)^(hold_delay[ \t]*[:=][ \t]*)([0-9.]+)", sec)
-if not d or float(d.group(2)) != 2.0:
+st = re.search(r"(?m)^(variable_step[ \t]*[:=][ \t]*)([0-9.]+)", text)
+if not d or not st:
+    sys.exit(1)
+delay, step = float(d.group(2)), float(st.group(2))
+# alt: 2 s warten + 0,03-mm-Schritt; Zwischenstand: sofort fahren, aber noch mit Schritt
+if not ((delay == 2.0 and step == 0.03) or (delay == 0.01 and step == 0.03)):
     sys.exit(1)
 if out:
     sec = sec[:d.start(2)] + "0.01" + sec[d.end(2):]
     sec = re.sub(r"(?m)^(hold_speed[ \t]*[:=][ \t]*)8(\.0)?[ \t]*$", r"\g<1>9.0", sec)
     text = text[:m.start()] + sec + text[m.end():]
-    text = text.replace(
-        "# Kurz druecken: 0,03 mm. Nach 2 Sekunden Halten: 3 mm/s bis zum Loslassen.",
-        "# Gedrueckt: Das Bett faehrt sofort mit 9 mm/s, bis die Taste losgelassen\n# wird (wie Marlin / RF-Repetier).")
+    text = re.sub(r"(?m)^(variable_step[ \t]*[:=][ \t]*)0\.03[ \t]*$", r"\g<1>0.0", text)
+    new = ("# Gedrueckt: Das Bett faehrt sofort mit 9 mm/s, bis die Taste losgelassen\n"
+           "# wird (wie Marlin / RF-Repetier). Ein kurzer Tipp ist eine kurze Fahrt.\n"
+           "# step 0 = kein zusaetzlicher Schritt beim Druecken (sonst zwei Bewegungen).")
+    text = text.replace("# Kurz druecken: 0,03 mm. Nach 2 Sekunden Halten: 3 mm/s bis zum Loslassen.", new)
+    text = text.replace("# Gedrueckt: Das Bett faehrt sofort mit 9 mm/s, bis die Taste losgelassen\n"
+                        "# wird (wie Marlin / RF-Repetier).\n# Waehrend", new + "\n# Waehrend")
     with open(out, "w", encoding="utf-8", newline="") as f:
         f.write(text)
 sys.exit(0)
