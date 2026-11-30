@@ -703,6 +703,12 @@ Mitten im Druck das Filament wechseln (Single Hotend): In Orca unter **Drucker �
 
 Das alte `M600` parkte über dem Druckteil, zog 5 mm zu viel zurück, und nach 10 Minuten Pause gingen Heizung und Motoren aus. `3DArtmaker-upgrade` fragt nach und ersetzt es in vorhandenen Configs (mit Sicherung vorher). Ein selbst geändertes `M600` bleibt unverändert.
 
+### Z-Tasten wie Marlin (ab 1.7.16)
+
+Die Z-Tasten am Drucker fahren das Bett jetzt sofort beim Drücken mit 9 mm/s, bis du loslässt, wie unter Marlin und RF-Repetier. Bisher fuhr ein kurzer Druck 0,03 mm, und erst nach 2 Sekunden Halten fuhr das Bett durchgehend. Beim Drucken ändert ein Druck weiter den Z-Offset um 0,005 mm.
+
+`3DArtmaker-upgrade` fragt nach und stellt vorhandene Configs um (`hold_delay: 0.01`, `hold_speed: 9.0` in `z_tasten.cfg`, mit Sicherung vorher). Hast du `hold_delay` selbst geändert, bleibt deine Einstellung. Wer lieber feine Schritte will, setzt `hold_delay: 2.0`.
+
 ### Warum wird nicht alles per Klick aktualisiert?
 
 Das ist Absicht und dient deiner Sicherheit. Manche Teile laufen mit Administratorrechten. Könnte der Update Manager sie einfach ersetzen, wäre das eine Sicherheitslücke auf deinem Drucker.
