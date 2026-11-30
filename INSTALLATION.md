@@ -716,9 +716,9 @@ Die Funktion steht in `klon.cfg`. Sie braucht Klipper aus dem RF-Fork ab 30.11.2
 
 ### Z-Tasten wie Marlin (ab 1.7.16)
 
-Die Z-Tasten am Drucker fahren das Bett jetzt sofort beim Drücken mit 9 mm/s, bis du loslässt, wie unter Marlin und RF-Repetier. Bisher fuhr ein kurzer Druck 0,03 mm, und erst nach 2 Sekunden Halten fuhr das Bett durchgehend. Beim Drucken ändert ein Druck weiter den Z-Offset um 0,005 mm.
+Die Z-Tasten am Drucker reagieren jetzt wie unter Marlin und RF-Repetier: **Kurz tippen** fährt 0,01 mm. **Länger als 0,25 s halten** fährt das Bett mit 9 mm/s, bis du loslässt. Bisher fuhr ein kurzer Druck 0,03 mm, und erst nach 2 Sekunden Halten fuhr das Bett durchgehend. Beim Drucken ändert ein Druck weiter den Z-Offset um 0,005 mm.
 
-`3DArtmaker-upgrade` fragt nach und stellt vorhandene Configs um (`hold_delay: 0.01`, `hold_speed: 9.0` und im Makro `_Z_JOG` `variable_step: 0.0` in `z_tasten.cfg`, mit Sicherung vorher). Ein kurzer Tipp ist damit eine kurze Fahrt, keine zwei Bewegungen. Hast du die Werte selbst geändert, bleibt deine Einstellung. Wer lieber feine 0,03-mm-Schritte will, setzt `hold_delay: 2.0` und `variable_step: 0.03`.
+`3DArtmaker-upgrade` fragt nach und stellt vorhandene Configs um (`hold_delay: 0.25`, `hold_speed: 9.0` und im Makro `_Z_JOG` `variable_step: 0.01` in `z_tasten.cfg`, mit Sicherung vorher). Hast du die Werte selbst geändert, bleibt deine Einstellung.
 
 ### Warum wird nicht alles per Klick aktualisiert?
 

@@ -1365,20 +1365,18 @@ st = re.search(r"(?m)^(variable_step[ \t]*[:=][ \t]*)([0-9.]+)", text)
 if not d or not st:
     sys.exit(1)
 delay, step = float(d.group(2)), float(st.group(2))
-# alt: 2 s warten + 0,03-mm-Schritt; Zwischenstand: sofort fahren, aber noch mit Schritt
-if not ((delay == 2.0 and step == 0.03) or (delay == 0.01 and step == 0.03)):
+# bekannte alte Staende: 2 s + 0,03 mm (bis 1.7.15) und zwei Zwischenstaende vom 30.11.2026
+if (delay, step) not in ((2.0, 0.03), (0.01, 0.03), (0.01, 0.0)):
     sys.exit(1)
 if out:
-    sec = sec[:d.start(2)] + "0.01" + sec[d.end(2):]
+    sec = sec[:d.start(2)] + "0.25" + sec[d.end(2):]
     sec = re.sub(r"(?m)^(hold_speed[ \t]*[:=][ \t]*)8(\.0)?[ \t]*$", r"\g<1>9.0", sec)
     text = text[:m.start()] + sec + text[m.end():]
-    text = re.sub(r"(?m)^(variable_step[ \t]*[:=][ \t]*)0\.03[ \t]*$", r"\g<1>0.0", text)
-    new = ("# Gedrueckt: Das Bett faehrt sofort mit 9 mm/s, bis die Taste losgelassen\n"
-           "# wird (wie Marlin / RF-Repetier). Ein kurzer Tipp ist eine kurze Fahrt.\n"
-           "# step 0 = kein zusaetzlicher Schritt beim Druecken (sonst zwei Bewegungen).")
-    text = text.replace("# Kurz druecken: 0,03 mm. Nach 2 Sekunden Halten: 3 mm/s bis zum Loslassen.", new)
-    text = text.replace("# Gedrueckt: Das Bett faehrt sofort mit 9 mm/s, bis die Taste losgelassen\n"
-                        "# wird (wie Marlin / RF-Repetier).\n# Waehrend", new + "\n# Waehrend")
+    text = re.sub(r"(?m)^(variable_step[ \t]*[:=][ \t]*)[0-9.]+[ \t]*$", r"\g<1>0.01", text, count=1)
+    new = ("# Kurz tippen: 0,01 mm. Laenger als 0,25 s halten: Das Bett faehrt mit 9 mm/s,\n"
+           "# bis die Taste losgelassen wird (wie Marlin / RF-Repetier).\n")
+    text = re.sub(r"(?ms)(^# Z_DOWN erhoeht Z[^\n]*\n).*?(^# Waehrend eines Drucks)",
+                  lambda k: k.group(1) + new + k.group(2), text, count=1)
     with open(out, "w", encoding="utf-8", newline="") as f:
         f.write(text)
 sys.exit(0)
@@ -1393,13 +1391,13 @@ upgrade_zjog() {
     [ ${#todo[@]} -gt 0 ] || return 0
     head1 "Z-Tasten wie Marlin"
     local list=""; for d in "${todo[@]}"; do list+="  ~/${d##*/}\n"; done
-    ui_yesno "Z-Tasten" "Z-Tasten wie in Marlin einstellen? Das Bett fährt dann sofort beim Drücken mit 9 mm/s, bis du loslässt. Bisher fuhr ein kurzer Druck 0,03 mm und erst nach 2 Sekunden Halten fuhr das Bett durchgehend.\n\n$list\nVorher wird die Config gesichert, danach startet Klipper neu." || return 0
+    ui_yesno "Z-Tasten" "Z-Tasten wie in Marlin einstellen? Kurz tippen fährt dann 0,01 mm, länger als 0,25 s halten fährt das Bett mit 9 mm/s, bis du loslässt. Bisher fuhr ein kurzer Druck 0,03 mm und erst nach 2 Sekunden Halten fuhr das Bett durchgehend.\n\n$list\nVorher wird die Config gesichert, danach startet Klipper neu." || return 0
     local name c svc port before
     for d in "${todo[@]}"; do
         name=${d##*/}; c="$d/config"; port=$(moonraker_port "$d")
         if printer_busy "$port"; then warn "~/$name: Es läuft ein Druck, übersprungen. Bitte später noch einmal."; continue; fi
         svc=$(klipper_service_for "$d") || { warn "~/$name: Klipper-Dienst nicht gefunden, übersprungen"; continue; }
-        if [ "$PROBE" = 1 ]; then say "  [Probe] ~/$name: Z-Tasten sofort fahren, $svc neu starten"; continue; fi
+        if [ "$PROBE" = 1 ]; then say "  [Probe] ~/$name: Z-Tasten wie Marlin, $svc neu starten"; continue; fi
         need_sudo
         urun mkdir -p "$KHOME/3dartmaker-backup"
         urun tar czf "$KHOME/3dartmaker-backup/config-$name-zjog-$STAMP.tar.gz" -C "$d" config \
@@ -1410,7 +1408,7 @@ upgrade_zjog() {
         before=$(klipper_state "$port")
         urun cp -f "$WORK/zjog.neu" "$c/z_tasten.cfg"
         run sudo systemctl restart "$svc"
-        if klipper_wait "$port"; then ok "~/$name: Z-Tasten fahren sofort, $svc neu gestartet"
+        if klipper_wait "$port"; then ok "~/$name: Z-Tasten wie Marlin, $svc neu gestartet"
         elif [ "$before" = ready ]; then
             urun cp -f "$WORK/zjog.alt" "$c/z_tasten.cfg"
             run sudo systemctl restart "$svc"
