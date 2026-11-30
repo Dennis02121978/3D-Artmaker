@@ -1417,6 +1417,66 @@ upgrade_zjog() {
     done
 }
 
+scroll_patch() {   # rf_display.cfg [Zieldatei] -> 0 = Statuszeile / Dateiname laufen noch nicht
+    python3 - "$1" "${2:-}" <<'PY'
+import re, sys
+src, out = sys.argv[1], sys.argv[2]
+try:
+    with open(src, encoding="utf-8", newline="") as f:
+        text = f.read()
+except (OSError, UnicodeDecodeError):
+    sys.exit(1)
+if "scroll(" in text:
+    sys.exit(1)
+new, n1 = re.subn(r'(?m)^text: \{ render\("_rf_status"\)\|trim \}[ \t]*$',
+                  'text: { scroll(render("_rf_status")|trim) if scroll is defined else render("_rf_status")|trim }', text)
+new, n2 = re.subn(r'(?m)^text: \{ \(printer\.print_stats\.filename or "Kein Druck"\)\[:(\d+)\] \}[ \t]*$',
+                  lambda m: 'text: { scroll(printer.print_stats.filename or "Kein Druck") if scroll is defined else '
+                            '(printer.print_stats.filename or "Kein Druck")[:%s] }' % m.group(1), new)
+if not n1 and not n2:
+    sys.exit(1)
+if out:
+    with open(out, "w", encoding="utf-8", newline="") as f:
+        f.write(new)
+sys.exit(0)
+PY
+}
+
+upgrade_scroll() {
+    [ "$FORK" = 1 ] || return 0
+    local d todo=()
+    for d in "$KHOME/printer_data" "$KHOME"/printer_*_data; do
+        [ -f "$d/config/rf_display.cfg" ] && scroll_patch "$d/config/rf_display.cfg" && todo+=("$d")
+    done
+    [ ${#todo[@]} -gt 0 ] || return 0
+    head1 "Lauftext am Display"
+    local list=""; for d in "${todo[@]}"; do list+="  ~/${d##*/}\n"; done
+    ui_yesno "Lauftext" "Lange Texte am Display durchlaufen lassen? Die Statuszeile (z. B. M117-Meldungen) und der Dateiname laufen dann durch, statt abgeschnitten zu werden. Lange Menüpunkte laufen mit dem aktuellen RF-Klipper schon von selbst.\n\n$list\nVorher wird die Config gesichert, danach startet Klipper neu." || return 0
+    local name c svc port before
+    for d in "${todo[@]}"; do
+        name=${d##*/}; c="$d/config"; port=$(moonraker_port "$d")
+        if printer_busy "$port"; then warn "~/$name: Es läuft ein Druck, übersprungen. Bitte später noch einmal."; continue; fi
+        svc=$(klipper_service_for "$d") || { warn "~/$name: Klipper-Dienst nicht gefunden, übersprungen"; continue; }
+        if [ "$PROBE" = 1 ]; then say "  [Probe] ~/$name: Lauftext am Display, $svc neu starten"; continue; fi
+        need_sudo
+        urun mkdir -p "$KHOME/3dartmaker-backup"
+        urun tar czf "$KHOME/3dartmaker-backup/config-$name-scroll-$STAMP.tar.gz" -C "$d" config \
+            || { warn "~/$name: Sicherung fehlgeschlagen, nichts geändert"; continue; }
+        cp "$c/rf_display.cfg" "$WORK/scroll.alt" || continue
+        scroll_patch "$c/rf_display.cfg" "$WORK/scroll.neu" || { warn "~/$name: Config konnte nicht angepasst werden, nichts geändert"; continue; }
+        chmod a+x "$WORK"; chmod a+r "$WORK/scroll.alt" "$WORK/scroll.neu"
+        before=$(klipper_state "$port")
+        urun cp -f "$WORK/scroll.neu" "$c/rf_display.cfg"
+        run sudo systemctl restart "$svc"
+        if klipper_wait "$port"; then ok "~/$name: Lauftext am Display, $svc neu gestartet"
+        elif [ "$before" = ready ]; then
+            urun cp -f "$WORK/scroll.alt" "$c/rf_display.cfg"
+            run sudo systemctl restart "$svc"
+            warn "~/$name: Klipper wurde nicht bereit, die alte rf_display.cfg ist wieder eingespielt"
+        else warn "~/$name: geändert. Klipper war schon vorher nicht bereit, bitte in Mainsail prüfen."; fi
+    done
+}
+
 klon_needed() {   # Datenordner -> 0 = Dual mit [gcode_macro T1], aber noch ohne klon.cfg
     local c="$1/config"
     [ -f "$c/printer.cfg" ] || return 1
@@ -1536,6 +1596,7 @@ do_upgrade() {
     upgrade_m600
     upgrade_zjog
     upgrade_klon
+    upgrade_scroll
 
     head1 "Betriebssystem"
     [ "$PROBE" = 1 ] || { need_sudo; sudo apt-get update -qq >>"$LOG" 2>&1; }
@@ -1567,7 +1628,7 @@ do_install() {
     apply_config
     restart_klipper
     # Behaltene Config: den Z-Max-Endstop dazu eintragen (RF2000 / RF2000 v2)
-    [ "$CONFIG_CHOICE" = keep ] && { upgrade_zmax; upgrade_output_macro; upgrade_zvel; upgrade_m600; upgrade_zjog; upgrade_klon; }
+    [ "$CONFIG_CHOICE" = keep ] && { upgrade_zmax; upgrade_output_macro; upgrade_zvel; upgrade_m600; upgrade_zjog; upgrade_klon; upgrade_scroll; }
     install_theme
     install_commands
     local next="Fertig!\n\n"
