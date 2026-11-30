@@ -703,6 +703,17 @@ Mitten im Druck das Filament wechseln (Single Hotend): In Orca unter **Drucker �
 
 Das alte `M600` parkte über dem Druckteil, zog 5 mm zu viel zurück, und nach 10 Minuten Pause gingen Heizung und Motoren aus. `3DArtmaker-upgrade` fragt nach und ersetzt es in vorhandenen Configs (mit Sicherung vorher). Ein selbst geändertes `M600` bleibt unverändert.
 
+### Klon-Druck mit zwei Hotends (ab 1.7.16)
+
+Bei RF1000, RF2000 und RF2000 v2 mit zwei Hotends drucken beide Hotends gleichzeitig dasselbe Teil. Die rechte Düse (T1) sitzt fest um den Düsenversatz neben der linken (T0) und fährt mit. Ihr Extruder läuft synchron mit T0, ihre Temperatur folgt T0. So entstehen zwei gleiche Teile in einem Druck.
+
+- **Einschalten:** in Mainsail unter **Sonstiges** den Schalter **Klon Druck** an, oder im Start-G-Code des Slicers vor `PRINT_START` die Zeile `KLON_DRUCK EIN=1`. Nach dem Druck (Ende oder Abbruch) geht der Schalter von selbst aus.
+- **Slicer:** Profil mit einem Extruder (nur T0). Die Teile links auf das Bett legen. Alle Teile zusammen müssen in X schmaler sein als der Düsenversatz minus 2 mm (bei 35 mm also unter 33 mm).
+- **Breitenprüfung:** In Orca **Objekte beschriften** (Label objects) auf **Firmware-specific** stellen. Dann prüft Klipper die Breite vor dem Heizen und bricht ab, wenn die Teile zu breit sind.
+- Beide Düsen müssen in Z gleich lang sein, siehe [Hotends ausrichten in Z](#hotends-ausrichten-in-z-jeder-dual-mit-zwei-hotends-ab-1715).
+
+Die Funktion steht in `klon.cfg`. Sie braucht Klipper aus dem RF-Fork ab 30.11.2026, weil der Schalter keinen echten Pin hat (`pin: virtual`). `3DArtmaker-upgrade` richtet sie bei vorhandenen Dual-Configs ein, wenn du zustimmst (mit Sicherung). Ist Klipper noch älter, sagt es dir, dass du zuerst in Mainsail **Firmware-Update** ausführen sollst.
+
 ### Z-Tasten wie Marlin (ab 1.7.16)
 
 Die Z-Tasten am Drucker fahren das Bett jetzt sofort beim Drücken mit 9 mm/s, bis du loslässt, wie unter Marlin und RF-Repetier. Bisher fuhr ein kurzer Druck 0,03 mm, und erst nach 2 Sekunden Halten fuhr das Bett durchgehend. Beim Drucken ändert ein Druck weiter den Z-Offset um 0,005 mm.

@@ -747,6 +747,7 @@ install_generated() {
     chmod -R a+rX "$WORK"
     local f; for f in $(cat "$WORK/gen.list"); do urun cp -f "$out/$f" "$c/$f"; done
     zmax_strip_if_missing "$c/printer.cfg"
+    klon_strip_if_missing "$c/printer.cfg"
     ok "Eingespielt nach ~/$TARGET_DIR/config: $(tr '\n' ' ' < "$WORK/gen.list")"
     if [ "$PROBE" = 1 ]; then say "  [Probe] Eingaben gespeichert in $STATE_DIR/config-$TARGET_DIR.json"
     else sudo mkdir -p "$STATE_DIR"; sudo install -m 644 "$FORM" "$STATE_DIR/config-$TARGET_DIR.json"; fi
@@ -773,6 +774,7 @@ unpack_into_config() {   # ZIP [Unterordner]
     [ -f "$src/LIESMICH.txt" ] && urun cp -f "$src/LIESMICH.txt" "$c/"
     fix_mcu_serial "$c/printer.cfg"
     zmax_strip_if_missing "$c/printer.cfg"
+    klon_strip_if_missing "$c/printer.cfg"
 }
 
 fix_mcu_serial() {   # printer.cfg: [mcu] serial auf das angeschlossene Board setzen
@@ -980,6 +982,18 @@ zmax_strip_if_missing() {   # printer.cfg: [rf_z_max] entfernen, solange Klipper
     chmod a+r "$WORK/nozmax.cfg"; chmod a+x "$WORK"
     urun cp -f "$WORK/nozmax.cfg" "$1"
     warn "Z-Max-Endstop noch nicht eingetragen, dafür ist Klipper zu alt. Erst Firmware-Update in Mainsail ausführen, dann 3DArtmaker-upgrade."
+}
+
+klon_module() { grep -qs 'VirtualOutputPin' "$KHOME/klipper/klippy/extras/output_pin.py"; }
+
+klon_strip_if_missing() {   # printer.cfg: [include klon.cfg] entfernen, solange Klipper pin: virtual nicht kennt
+    [ "$PROBE" = 1 ] && return 0
+    klon_module && return 0
+    grep -qs '^\[include klon.cfg\]' "$1" || return 0
+    grep -v '^\[include klon.cfg\]' "$1" > "$WORK/noklon.cfg"
+    chmod a+r "$WORK/noklon.cfg"; chmod a+x "$WORK"
+    urun cp -f "$WORK/noklon.cfg" "$1"
+    warn "Klon-Druck noch nicht eingebunden, dafür ist Klipper zu alt. Erst Firmware-Update in Mainsail ausführen, dann 3DArtmaker-upgrade."
 }
 
 # Aendert nur RF2000 und RF2000 v2 auf dem ATmega2560 (an den Pins erkannt) ohne [rf_z_max].
@@ -1405,6 +1419,63 @@ upgrade_zjog() {
     done
 }
 
+klon_needed() {   # Datenordner -> 0 = Dual mit [gcode_macro T1], aber noch ohne klon.cfg
+    local c="$1/config"
+    [ -f "$c/printer.cfg" ] || return 1
+    grep -qs '^\[extruder1\]' "$c/printer.cfg" || return 1
+    grep -qs '^\[include klon.cfg\]' "$c/printer.cfg" && return 1
+    grep -qs '^\[gcode_macro T1\]' "$c"/*.cfg || return 1
+    return 0
+}
+
+upgrade_klon() {
+    [ "$FORK" = 1 ] || return 0
+    local d todo=()
+    for d in "$KHOME/printer_data" "$KHOME"/printer_*_data; do
+        klon_needed "$d" && todo+=("$d")
+    done
+    [ ${#todo[@]} -gt 0 ] || return 0
+    head1 "Klon-Druck (zwei Hotends)"
+    if ! klon_module; then
+        warn "Dafür ist Klipper noch zu alt. Erst in Mainsail Firmware-Update → Update starten, danach 3DArtmaker-upgrade noch einmal ausführen."
+        return 0
+    fi
+    local list=""; for d in "${todo[@]}"; do list+="  ~/${d##*/}\n"; done
+    ui_yesno "Klon-Druck" "Klon-Druck einrichten? Beide Hotends drucken dann gleichzeitig dasselbe Teil, so entstehen zwei gleiche Teile. Eingeschaltet wird er in Mainsail unter „Sonstiges“ mit dem Schalter „Klon Druck“ oder im Start-G-Code mit KLON_DRUCK EIN=1.\n\n$list\nDazu kommt die Datei klon.cfg in den Config-Ordner und eine Zeile [include klon.cfg] in die printer.cfg. Vorher wird die Config gesichert, danach startet Klipper neu." || return 0
+    prepare_generator
+    gen static klon "$WORK/klon.cfg" >/dev/null 2>>"$LOG" || { warn "klon.cfg konnte nicht erzeugt werden"; return 0; }
+    local name c svc port before
+    for d in "${todo[@]}"; do
+        name=${d##*/}; c="$d/config"; port=$(moonraker_port "$d")
+        if printer_busy "$port"; then warn "~/$name: Es läuft ein Druck, übersprungen. Bitte später noch einmal."; continue; fi
+        svc=$(klipper_service_for "$d") || { warn "~/$name: Klipper-Dienst nicht gefunden, übersprungen"; continue; }
+        if [ "$PROBE" = 1 ]; then say "  [Probe] ~/$name: klon.cfg einbinden, $svc neu starten"; continue; fi
+        need_sudo
+        urun mkdir -p "$KHOME/3dartmaker-backup"
+        urun tar czf "$KHOME/3dartmaker-backup/config-$name-klon-$STAMP.tar.gz" -C "$d" config \
+            || { warn "~/$name: Sicherung fehlgeschlagen, nichts geändert"; continue; }
+        cp "$c/printer.cfg" "$WORK/klon.alt" || continue
+        if grep -q '^\[include offset_test.cfg\]' "$WORK/klon.alt"; then
+            sed 's/^\[include offset_test.cfg\]$/[include offset_test.cfg]\n[include klon.cfg]/' "$WORK/klon.alt" > "$WORK/klon.neu"
+        else
+            sed 's/^\[include macros.cfg\]$/[include macros.cfg]\n[include klon.cfg]/' "$WORK/klon.alt" > "$WORK/klon.neu"
+        fi
+        grep -q '^\[include klon.cfg\]' "$WORK/klon.neu" || { warn "~/$name: keine passende [include]-Zeile gefunden, nichts geändert"; continue; }
+        chmod a+x "$WORK"; chmod a+r "$WORK/klon.alt" "$WORK/klon.neu" "$WORK/klon.cfg"
+        before=$(klipper_state "$port")
+        urun cp -f "$WORK/klon.cfg" "$c/klon.cfg"
+        urun cp -f "$WORK/klon.neu" "$c/printer.cfg"
+        run sudo systemctl restart "$svc"
+        if klipper_wait "$port"; then ok "~/$name: Klon-Druck eingerichtet, $svc neu gestartet"
+        elif [ "$before" = ready ]; then
+            urun cp -f "$WORK/klon.alt" "$c/printer.cfg"
+            urun rm -f "$c/klon.cfg"
+            run sudo systemctl restart "$svc"
+            warn "~/$name: Klipper wurde nicht bereit, die alte printer.cfg ist wieder eingespielt"
+        else warn "~/$name: geändert. Klipper war schon vorher nicht bereit, bitte in Mainsail prüfen."; fi
+    done
+}
+
 # ---------------------------------------------------------------- Befehle anlegen
 install_commands() {
     head1 "Befehl 3DArtmaker-upgrade anlegen"
@@ -1466,6 +1537,7 @@ do_upgrade() {
     upgrade_zvel
     upgrade_m600
     upgrade_zjog
+    upgrade_klon
 
     head1 "Betriebssystem"
     [ "$PROBE" = 1 ] || { need_sudo; sudo apt-get update -qq >>"$LOG" 2>&1; }
@@ -1497,7 +1569,7 @@ do_install() {
     apply_config
     restart_klipper
     # Behaltene Config: den Z-Max-Endstop dazu eintragen (RF2000 / RF2000 v2)
-    [ "$CONFIG_CHOICE" = keep ] && { upgrade_zmax; upgrade_output_macro; upgrade_zvel; upgrade_m600; upgrade_zjog; }
+    [ "$CONFIG_CHOICE" = keep ] && { upgrade_zmax; upgrade_output_macro; upgrade_zvel; upgrade_m600; upgrade_zjog; upgrade_klon; }
     install_theme
     install_commands
     local next="Fertig!\n\n"
