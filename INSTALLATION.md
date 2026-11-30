@@ -10,7 +10,7 @@ Der Installer prüft dein System, stellt dieselben Fragen wie der [Config Creato
 
 ```bash
 cd ~
-wget -q --show-progress -O 3dartmaker-install.sh https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.15/3dartmaker-install.sh
+wget -q --show-progress -O 3dartmaker-install.sh https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.16/3dartmaker-install.sh
 echo "d2f63425ad9bc9633d802e907c3d01135e0a30afa4d3c7e95af75e2b9c61a18c  3dartmaker-install.sh" | sha256sum -c
 bash 3dartmaker-install.sh
 ```
@@ -261,13 +261,13 @@ PRINT_END
 
 ```bash
 cd ~
-wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.15/skipr-filament_1.7.15_all.deb
+wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.16/skipr-filament_1.7.16_all.deb
 ```
 
 **2. Datei prüfen:**
 
 ```bash
-echo "29a280a730ce67425ae443a5115c269b7845e473b4c607bff88b1f39384415f7  skipr-filament_1.7.15_all.deb" | sha256sum -c
+echo "bb0038d8fccadb72dad717b4a6e219b46b542c6902a282c95c7096581f6e2b45  skipr-filament_1.7.16_all.deb" | sha256sum -c
 ```
 
 Am Ende der Ausgabe muss `OK` stehen. Steht dort etwas anderes, installiere nicht weiter.
@@ -276,7 +276,7 @@ Am Ende der Ausgabe muss `OK` stehen. Steht dort etwas anderes, installiere nich
 
 ```bash
 sudo apt update
-sudo apt install ./skipr-filament_1.7.15_all.deb
+sudo apt install ./skipr-filament_1.7.16_all.deb
 ```
 
 Wird nach einem Passwort gefragt, gib es noch einmal ein. Kommt eine Frage mit `J/n` oder `Y/n`, drücke `J` oder `Y` und dann Enter.
@@ -296,13 +296,13 @@ Wird nach einem Passwort gefragt, gib es noch einmal ein. Kommt eine Frage mit `
 
 ```bash
 cd ~
-wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.15/skipr-update_1.7.15_all.deb
+wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.16/skipr-update_1.7.16_all.deb
 ```
 
 **2. Datei prüfen:**
 
 ```bash
-echo "d419572016610ebb367392c32fe83766ff02fae19dc3b3b14fa0803e8bf914a0  skipr-update_1.7.15_all.deb" | sha256sum -c
+echo "05a7010d107458eb077a323f826e7a8c718298ec44042ac4504c48c2e089c6cb  skipr-update_1.7.16_all.deb" | sha256sum -c
 ```
 
 Am Ende der Ausgabe muss `OK` stehen. Steht dort etwas anderes, installiere nicht weiter.
@@ -311,7 +311,7 @@ Am Ende der Ausgabe muss `OK` stehen. Steht dort etwas anderes, installiere nich
 
 ```bash
 sudo apt update
-sudo apt install ./skipr-update_1.7.15_all.deb
+sudo apt install ./skipr-update_1.7.16_all.deb
 ```
 
 Wird nach einem Passwort gefragt, gib es noch einmal ein. Kommt eine Frage mit `J/n` oder `Y/n`, drücke `J` oder `Y` und dann Enter. Das kann ein paar Minuten dauern.
@@ -341,13 +341,13 @@ Dieses Paket gehört zu Boards mit **ATmega2560**. Pro Drucker kannst du nur ein
 
 ```bash
 cd ~
-wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.15/rf-update_1.7.15_all.deb
+wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.16/rf-update_1.7.16_all.deb
 ```
 
 **2. Datei prüfen:**
 
 ```bash
-echo "818cd1e8f953a64380972c8b480f1f724a4a840a0ab83ea8cc5362de0bd593b1  rf-update_1.7.15_all.deb" | sha256sum -c
+echo "d163833bc2ee4c0a35438fc9050bcbb105630f8dd6cdae6eed4b3d03ad79ff48  rf-update_1.7.16_all.deb" | sha256sum -c
 ```
 
 Am Ende der Ausgabe muss `OK` stehen. Steht dort etwas anderes, installiere nicht weiter.
@@ -356,7 +356,7 @@ Am Ende der Ausgabe muss `OK` stehen. Steht dort etwas anderes, installiere nich
 
 ```bash
 sudo apt update
-sudo apt install ./rf-update_1.7.15_all.deb
+sudo apt install ./rf-update_1.7.16_all.deb
 ```
 
 Wird nach einem Passwort gefragt, gib es noch einmal ein. Kommt eine Frage mit `J/n` oder `Y/n`, drücke `J` oder `Y` und dann Enter.
@@ -406,13 +406,13 @@ Mit dem Paket **rf-multi** laufen bis zu 4 Drucker an einem Raspberry Pi. Jeder 
 
 ```bash
 cd ~
-wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.15/rf-multi_1.7.15_all.deb
+wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.16/rf-multi_1.7.16_all.deb
 ```
 
 **2. Datei prüfen:**
 
 ```bash
-echo "b9f275c9c3ea99941686e5a1e648537c147de21dc3fff123f6a3beb383ccc314  rf-multi_1.7.15_all.deb" | sha256sum -c
+echo "ae8135379bfe4b5bcac39671954bbda1097707742ca286fffb9a01c94945c7e5  rf-multi_1.7.16_all.deb" | sha256sum -c
 ```
 
 Am Ende der Ausgabe muss `OK` stehen.
@@ -420,7 +420,7 @@ Am Ende der Ausgabe muss `OK` stehen.
 **3. Installieren:**
 
 ```bash
-sudo apt install ./rf-multi_1.7.15_all.deb
+sudo apt install ./rf-multi_1.7.16_all.deb
 ```
 
 **4. Weiteren Drucker einrichten:**
@@ -461,13 +461,13 @@ Einen Drucker wieder entfernen: `sudo rf-multi remove RF2000`. Der Ordner mit Co
 
 ```bash
 cd ~
-wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.15/skipr-bootlogo_1.7.15_all.deb
+wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.16/skipr-bootlogo_1.7.16_all.deb
 ```
 
 **2. Datei prüfen:**
 
 ```bash
-echo "0d6cf0f7891e2b7b4e054bceafa48ba3256a076926d9d267dafcfff7e7810037  skipr-bootlogo_1.7.15_all.deb" | sha256sum -c
+echo "c111ddb3756d4b69f71b4b9a95a7a56eaa82359ca9a2291a004c746136e98b5e  skipr-bootlogo_1.7.16_all.deb" | sha256sum -c
 ```
 
 Am Ende der Ausgabe muss `OK` stehen. Steht dort etwas anderes, installiere nicht weiter.
@@ -476,7 +476,7 @@ Am Ende der Ausgabe muss `OK` stehen. Steht dort etwas anderes, installiere nich
 
 ```bash
 sudo apt update
-sudo apt install ./skipr-bootlogo_1.7.15_all.deb
+sudo apt install ./skipr-bootlogo_1.7.16_all.deb
 ```
 
 Wird nach einem Passwort gefragt, gib es noch einmal ein. Kommt eine Frage mit `J/n` oder `Y/n`, drücke `J` oder `Y` und dann Enter.
@@ -501,13 +501,13 @@ Dieses Paket ist für den Raspberry Pi. Das Display muss schon funktionieren, da
 
 ```bash
 cd ~
-wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.15/rf-bootlogo_1.7.15_all.deb
+wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.16/rf-bootlogo_1.7.16_all.deb
 ```
 
 **2. Datei prüfen:**
 
 ```bash
-echo "b36d6edbf714ef491ff12e7cf632504faa05940603775e9a07b3268452c2651d  rf-bootlogo_1.7.15_all.deb" | sha256sum -c
+echo "e182d7f75783392a5a509226405fcc52238ecdecd5d7504a75dbb0b505cb1c95  rf-bootlogo_1.7.16_all.deb" | sha256sum -c
 ```
 
 Am Ende der Ausgabe muss `OK` stehen. Steht dort etwas anderes, installiere nicht weiter.
@@ -516,7 +516,7 @@ Am Ende der Ausgabe muss `OK` stehen. Steht dort etwas anderes, installiere nich
 
 ```bash
 sudo apt update
-sudo apt install ./rf-bootlogo_1.7.15_all.deb
+sudo apt install ./rf-bootlogo_1.7.16_all.deb
 ```
 
 Wird nach einem Passwort gefragt, gib es noch einmal ein. Kommt eine Frage mit `J/n` oder `Y/n`, drücke `J` oder `Y` und dann Enter. Dein Drucker lädt dabei ImageMagick nach, das dauert einen Moment.
@@ -551,13 +551,13 @@ Dieses Paket fügt Mainsail links den Menüpunkt **System Terminal** hinzu. Dort
 
 ```bash
 cd ~
-wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.15/rf-terminal_1.7.15_all.deb
+wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.16/rf-terminal_1.7.16_all.deb
 ```
 
 **2. Datei prüfen:**
 
 ```bash
-echo "df544f9ec11aea75d952f9a7c34bc3aa3db1f1a092313635a1c71b525a2f4830  rf-terminal_1.7.15_all.deb" | sha256sum -c
+echo "80345b9d4b73a679cc9e51867e1387075938b61f89f51c4bfec95d81c978a90b  rf-terminal_1.7.16_all.deb" | sha256sum -c
 ```
 
 Am Ende der Ausgabe muss `OK` stehen. Steht dort etwas anderes, installiere nicht weiter.
@@ -565,7 +565,7 @@ Am Ende der Ausgabe muss `OK` stehen. Steht dort etwas anderes, installiere nich
 **3. Installieren:**
 
 ```bash
-sudo apt install ./rf-terminal_1.7.15_all.deb
+sudo apt install ./rf-terminal_1.7.16_all.deb
 ```
 
 **Geklappt?** Am Ende steht `System-Terminal ist installiert`.
@@ -601,7 +601,7 @@ Die Seiten **Firmware-Update** und **System Terminal** haben dieselben Farben:
 
 ```bash
 cd ~
-wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.15/mainsail-theme.tar.gz
+wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.16/mainsail-theme.tar.gz
 echo "3a70a330d8ec6d4cb3fe8a2717be2dd814f5e53035e08eb57aef0bab8b64ac18  mainsail-theme.tar.gz" | sha256sum -c
 tar xzf mainsail-theme.tar.gz -C ~/printer_data/config/
 ```
