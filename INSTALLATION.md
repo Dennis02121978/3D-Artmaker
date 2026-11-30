@@ -720,6 +720,14 @@ Die Z-Tasten am Drucker reagieren jetzt wie unter Marlin und RF-Repetier: **Kurz
 
 `3DArtmaker-upgrade` fragt nach und stellt vorhandene Configs um (`hold_delay: 0.25`, `hold_speed: 9.0` und im Makro `_Z_JOG` `variable_step: 0.01` in `z_tasten.cfg`, mit Sicherung vorher). Hast du die Werte selbst geändert, bleibt deine Einstellung.
 
+### Lauftext am Display (ab 1.7.17)
+
+Texte, die länger als die Zeile am Display sind, werden nicht mehr abgeschnitten, sondern laufen durch: kurz stehen, bis zum Ende laufen, kurz stehen, wieder von vorn. Das gilt für lange Menüpunkte, die Statuszeile (zum Beispiel Meldungen mit `M117`) und den Dateinamen auf Seite 4, am RF1000 (16 Zeichen) wie am RF2000 und RF2000 v2 (20 Zeichen).
+
+- Lange Menüpunkte laufen, sobald Klipper aus dem RF-Fork aktuell ist (Mainsail **Firmware-Update**).
+- Für Statuszeile und Dateinamen passt `3DArtmaker-upgrade` die vorhandene `rf_display.cfg` an, wenn du zustimmst (mit Sicherung vorher). Neue Configs aus dem Installer oder dem Config Creator haben es schon drin.
+- Marlin-RFxxxx kann das ab v1.0.19.
+
 ### Warum wird nicht alles per Klick aktualisiert?
 
 Das ist Absicht und dient deiner Sicherheit. Manche Teile laufen mit Administratorrechten. Könnte der Update Manager sie einfach ersetzen, wäre das eine Sicherheitslücke auf deinem Drucker.
