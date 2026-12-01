@@ -4,6 +4,7 @@
 #
 #   bash 3dartmaker-install.sh            Fragen wie im Config Creator, Config erzeugen und installieren
 #   3DArtmaker-upgrade                    alle 3D-Artmaker-Pakete auf den neuesten Stand
+#   bash 3dartmaker-install.sh befehle    nur die Befehle 3DArtmaker-upgrade/-install wieder anlegen
 #   Optionen: --probe (nur zeigen, nichts aendern), --text (ohne Dialogfenster), --ja (alle Fragen mit Ja)
 #
 # Repo: https://github.com/Dennis02121978/3D-Artmaker
@@ -26,11 +27,12 @@ for a in "$@"; do
     case "$a" in
         upgrade) MODE=upgrade ;;
         install) MODE=install ;;
+        befehle|commands) MODE=commands ;;
         --probe|--dry-run) PROBE=1 ;;
         --text) TEXT=1 ;;
         --ja|--yes|-y) YES=1 ;;
         --version) echo "$VERSION"; exit 0 ;;
-        -h|--help) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "Unbekannte Option: $a" >&2; exit 2 ;;
     esac
 done
@@ -1622,14 +1624,23 @@ upgrade_klon() {
 }
 
 # ---------------------------------------------------------------- Befehle anlegen
+COMMANDS="3DArtmaker-upgrade 3DArtmaker-install 3dartmaker-upgrade"
+commands_ok() {   # 0 = Skript und alle Befehle vorhanden
+    local c
+    [ -x "$LIBDIR/3dartmaker.sh" ] || return 1
+    for c in $COMMANDS; do [ "$(readlink -f "/usr/local/bin/$c" 2>/dev/null)" = "$LIBDIR/3dartmaker.sh" ] || return 1; done
+}
+
+link_commands() {   # dieses Skript nach $LIBDIR, Befehle in /usr/local/bin darauf
+    local self c; self=$(readlink -f "$0")
+    need_sudo
+    [ "$self" = "$LIBDIR/3dartmaker.sh" ] || run sudo install -D -m 755 "$self" "$LIBDIR/3dartmaker.sh"
+    for c in $COMMANDS; do run sudo ln -sf "$LIBDIR/3dartmaker.sh" "/usr/local/bin/$c"; done
+}
+
 install_commands() {
     head1 "Befehl 3DArtmaker-upgrade anlegen"
-    local self; self=$(readlink -f "$0")
-    need_sudo
-    run sudo install -D -m 755 "$self" "$LIBDIR/3dartmaker.sh"
-    run sudo ln -sf "$LIBDIR/3dartmaker.sh" /usr/local/bin/3DArtmaker-upgrade
-    run sudo ln -sf "$LIBDIR/3dartmaker.sh" /usr/local/bin/3DArtmaker-install
-    run sudo ln -sf "$LIBDIR/3dartmaker.sh" /usr/local/bin/3dartmaker-upgrade
+    link_commands
     state_set firmware "$FW"; state_set board "$BOARD"; state_set model "$MODEL"; state_set extruder "$EXTR"; state_set filament "$FIL"
     ok "Befehle: 3DArtmaker-upgrade und 3DArtmaker-install"
 }
@@ -1652,6 +1663,10 @@ do_upgrade() {
     echo "${B}3D-Artmaker Upgrade${N} (Installer $VERSION)"
     detect
     curl -fsI --max-time 10 https://github.com >/dev/null 2>&1 || fail "Keine Verbindung zu github.com"
+    if ! commands_ok; then
+        head1 "Befehl 3DArtmaker-upgrade"
+        link_commands && ok "Befehle wieder angelegt: $COMMANDS"
+    fi
     self_update
     LATEST_TAG=$(gh_latest "$REPO"); [ -n "$LATEST_TAG" ] || fail "Neueste Version nicht gefunden"
     local v=${LATEST_TAG#v} p cur todo=()
@@ -1741,5 +1756,19 @@ do_install() {
     echo; ok "Fertig. Später aktualisieren mit: 3DArtmaker-upgrade"
 }
 
-if [ "$MODE" = upgrade ]; then do_upgrade; else do_install; fi
+# Nur die Befehle wieder anlegen (z. B. nach versehentlichem Loeschen), sonst nichts aendern
+do_commands() {
+    echo "${B}3D-Artmaker Befehle anlegen${N} (Installer $VERSION)"
+    if commands_ok && [ "$(readlink -f "$0")" = "$LIBDIR/3dartmaker.sh" ]; then ok "Befehle sind vorhanden: $COMMANDS"; return 0; fi
+    link_commands || fail "Befehle konnten nicht angelegt werden (siehe $LOG)"
+    commands_ok || [ "$PROBE" = 1 ] || fail "Befehle konnten nicht angelegt werden (siehe $LOG)"
+    ok "Befehle angelegt: $COMMANDS"
+    say "Weiter mit: 3DArtmaker-upgrade"
+}
+
+case "$MODE" in
+    upgrade) do_upgrade ;;
+    commands) do_commands ;;
+    *) do_install ;;
+esac
 exit $?
