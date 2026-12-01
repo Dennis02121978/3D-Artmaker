@@ -16,6 +16,7 @@ bash 3dartmaker-install.sh
 ```
 
 - Bedienung: Pfeiltasten zum Auswählen, **Leertaste** zum An- und Abwählen, **Enter** für Weiter. Vor jeder Änderung fragt der Installer nach.
+- Ab 1.7.21 zeigt er beim Start das 3D-Artmaker Logo, Ladebalken beim Laden und Installieren und eine kurze Erklärung zu jedem Schritt. Im System Terminal von Mainsail erscheint das Logo in voller Farbe, in älteren Terminals mit 256 Farben.
 - Die Config erzeugt er mit **demselben Programmcode wie der Config Creator**: gleiche Fragen, gleiche Vorgaben, gleiche Dateien. Werte wie Maße oder Extruder-Schritte zeigt er als Liste. Einen Wert änderst du, indem du ihn auswählst und Enter drückst.
 - **Eine vorhandene `printer.cfg` bleibt erhalten (ab 1.7.8).** Vorausgewählt ist „Vorhandene Config behalten, nur Fehlendes ergänzen“: Dazu kommen nur fehlende Teile wie der Z-Max-Endstop (`[rf_z_max]`). Ersetzt wird die Datei nur, wenn du „Config erzeugen“ oder „ZIP“ wählst **und** die Rückfrage ausdrücklich mit Ja beantwortest (Vorgabe Nein, auch mit `--ja`). Fehlt das RF-Display-Menü oder beim RF2000 / v2 die LED, setzt der Installer dafür die Abschnitte `[display]`, `[save_variables]` und `[led led]` neu. `3DArtmaker-upgrade` fügt für den Z-Max-Endstop nur Zeilen hinzu.
 - Vorher sichert er den ganzen Config-Ordner nach `~/3dartmaker-backup/`. Gespeicherte Kalibrierwerte (SAVE_CONFIG: PID, Bed Mesh, Z-Endstop) übernimmt er auf Wunsch in die neue `printer.cfg`. Deine Antworten merkt er sich als Vorgabe für das nächste Mal.
@@ -578,6 +579,8 @@ sudo apt install ./rf-terminal_1.7.20_all.deb
 **Geklappt?** Am Ende steht `System-Terminal ist installiert`.
 
 **4. Benutzen:** Lade Mainsail mit **F5** neu und klicke links auf **System Terminal**. Melde dich mit demselben Benutzer und Passwort an wie bei SSH (beim Raspberry-Pi-Image `pi`, beim SKIPR `mks`). Beim Tippen des Passworts siehst du nichts, das ist normal. Mit `exit` meldest du dich ab.
+
+**Befehle per Klick (ab 1.7.21):** Links stehen die wichtigsten Befehle als Karten, zum Beispiel `3DArtmaker-upgrade`, `hostname -I` (IP-Adresse) oder `passwd` (Passwort ändern). Ein Klick auf die Karte schreibt den Befehl ins Terminal, du startest ihn mit **Enter**. Der runde Knopf **▶** startet ihn sofort. Bist du noch nicht angemeldet, wird nichts eingetippt, stattdessen erscheint ein Hinweis. `sudo reboot` fragt vorher nach.
 
 > [!WARNING]
 > Wer das Passwort kennt, kann über diese Seite alles auf dem Drucker ändern. Ändere deshalb das Standard-Passwort mit `passwd` und gib den Drucker **nicht** im Router für das Internet frei.

@@ -1,6 +1,10 @@
 # rf-terminal: System-Terminal in Mainsail
 
-Fügt Mainsail links den Menüpunkt **System Terminal** hinzu. Die Seite zeigt links das 3D-Artmaker-Logo mit kurzer Anleitung und den Knöpfen „Zurück zu Mainsail“ und „Forum“, rechts in einem Rahmen das Terminal, in dem du alles machen kannst wie per SSH. „Neu verbinden“ startet eine neue Sitzung.
+Fügt Mainsail links den Menüpunkt **System Terminal** hinzu. Die Seite zeigt links das 3D-Artmaker-Logo mit kurzer Anleitung, die wichtigsten Befehle als Karten und die Knöpfe „Zurück zu Mainsail“ und „Forum“, rechts in einem Rahmen das Terminal, in dem du alles machen kannst wie per SSH. „Neu verbinden“ startet eine neue Sitzung.
+
+- **Befehle per Klick:** Ein Klick auf eine Karte schreibt den Befehl ins Terminal (vorher wird die Eingabezeile mit Strg+U geleert), **Enter** startet ihn. Der Knopf **▶** schickt Enter gleich mit, bei `sudo reboot` nach Rückfrage. Steht das Terminal noch an der Anmeldung (`Benutzer:`/`Passwort:`), wird nichts gesendet. Technik: ttyd stellt das xterm.js-Terminal als `window.term` bereit, die Seite liegt unter demselben Ursprung und ruft `term.input()` auf.
+- **Anmeldung mit Logo:** `rf-login` zeigt das Logo als Textgrafik (`/usr/share/rf-terminal/logo.ans`, ab 72 Spalten und 36 Zeilen `logo_wide.ans`), darunter kurz, wie die Anmeldung geht. Erzeugt werden die Dateien mit `installer/make_logo.py`.
+- **Farben:** ttyd bekommt das Dunkelblau der Seite (`-t theme=…`, Hintergrund und ANSI-Schwarz `#0b1226`). Dadurch passen auch die Dialoge des Installers dazu.
 
 ## Sicherheit
 

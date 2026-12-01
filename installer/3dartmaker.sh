@@ -41,7 +41,7 @@ case "${LC_ALL:-}${LANG:-}" in *UTF-8*|*utf8*|*UTF8*) ;; *) export LC_ALL=C.UTF-
 [ -t 0 ] && [ -t 1 ] && command -v whiptail >/dev/null && [ "$TEXT" = 0 ] && UI=whiptail || UI=text
 
 WORK=$(mktemp -d /tmp/3dartmaker.XXXXXX)
-trap 'rm -rf "$WORK"' EXIT
+trap 'rm -rf "$WORK"; [ "${FANCY:-0}" = 1 ] && tput cnorm 2>/dev/null' EXIT
 # Wird der Installer mit sudo gestartet, gehoeren Protokoll und Sicherungen trotzdem dem Benutzer
 RUSER=${SUDO_USER:-$(id -un)}
 RHOME=$(getent passwd "$RUSER" | cut -d: -f6); RHOME=${RHOME:-$HOME}
@@ -50,15 +50,103 @@ touch "$LOG" 2>/dev/null && [ "$(id -u)" = 0 ] && chown "$RUSER": "$LOG" 2>/dev/
 STAMP=$(date +%Y%m%d_%H%M%S)
 
 # ---------------------------------------------------------------- Ausgabe
-B=$'\e[1m'; G=$'\e[32m'; Y=$'\e[33m'; R=$'\e[31m'; N=$'\e[0m'
-[ -t 1 ] || { B=; G=; Y=; R=; N=; }
+# Im Terminal farbig mit Symbolen, Ladebalken und Logo, sonst (Protokoll, Pipe) reiner Text.
+FANCY=0; [ -t 1 ] && [ "${TERM:-dumb}" != dumb ] && FANCY=1
+if [ "$FANCY" = 1 ]; then
+    B=$'\e[1m'; N=$'\e[0m'; G=$'\e[38;5;78m'; Y=$'\e[38;5;221m'; R=$'\e[38;5;203m'
+    A=$'\e[38;5;75m'; A2=$'\e[38;5;33m'; GR=$'\e[38;5;245m'
+else B=; N=; G=; Y=; R=; A=; A2=; GR=; fi
 CHK=(); CAPTURE=0
-say()  { echo "$*"; echo "$(date '+%F %T') $*" >> "$LOG"; }
-ok()   { say "${G}✔${N} $*"; [ "$CAPTURE" = 1 ] && CHK+=("✔ $*"); return 0; }
-warn() { say "${Y}!${N} $*"; [ "$CAPTURE" = 1 ] && CHK+=("! $*"); return 0; }
-info() { say "$*"; [ "$CAPTURE" = 1 ] && CHK+=("$*"); return 0; }
-fail() { say "${R}✘ $*${N}"; exit 1; }
-head1(){ echo; say "${B}== $* ==${N}"; }
+logline() { printf '%s %s\n' "$(date '+%F %T')" "$*" | sed $'s/\e\\[[0-9;]*m//g' >> "$LOG"; }
+say()  { echo "$*"; logline "$*"; }
+ok()   { say "  ${G}✔${N} $*"; [ "$CAPTURE" = 1 ] && CHK+=("✔ $*"); return 0; }
+warn() { say "  ${Y}!${N} ${Y}$*${N}"; [ "$CAPTURE" = 1 ] && CHK+=("! $*"); return 0; }
+info() { say "  $*"; [ "$CAPTURE" = 1 ] && CHK+=("$*"); return 0; }
+fail() { [ "$FANCY" = 1 ] && printf '\r\e[K'; say "  ${R}✘ $*${N}"; exit 1; }
+hint() { say "  ${GR}$*${N}"; }   # kurze Erklaerung unter einer Ueberschrift
+term_w() { local c; c=$(tput cols 2>/dev/null || echo 80); [[ "$c" =~ ^[0-9]+$ ]] || c=80; [ "$c" -gt 76 ] && c=76; echo "$c"; }
+repeat() { local i; for ((i = 0; i < $2; i++)); do printf '%s' "$1"; done; }
+head1() {
+    logline "== $* =="
+    if [ "$FANCY" = 1 ]; then
+        local t="$*" n; n=$(( $(term_w) - ${#t} - 4 )); [ "$n" -lt 3 ] && n=3
+        printf '\n%s━━ %s%s%s %s%s\n' "$A2" "$N$B" "$t" "$N$A2" "$(repeat ━ "$n")" "$N"
+    else echo; echo "== $* =="; fi
+}
+# Fortschrittsbalken in einer Zeile: bar Prozent Text
+bar() {
+    [ "$FANCY" = 1 ] || return 0
+    local p=${1:-0} t=${2:-} w=24 f; [[ "$p" =~ ^[0-9]+$ ]] || p=0; [ "$p" -gt 100 ] && p=100
+    f=$(( p * w / 100 )); local m=$(( $(term_w) - w - 12 )); [ "${#t}" -gt "$m" ] && t="${t:0:$((m - 1))}…"
+    printf '\r\e[K%*s%s%s%s%s%s %3d %%  %s' "${BAR_IND:-2}" "" "$A" "$(repeat █ "$f")" "$GR" "$(repeat ░ $((w - f)))" "$N" "$p" "$t"
+}
+bar_done() { [ "$FANCY" = 1 ] && printf '\r\e[K'; return 0; }
+SPIN=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏)
+# Befehl mit Drehsymbol und Sekunden ausfuehren, seine Ausgabe geht ins Protokoll: spin Text Befehl …
+spin() {
+    local text="$1" pid rc i=0 t0=$SECONDS; shift
+    logline "\$ $*"
+    if [ "$FANCY" != 1 ]; then say "  $text …"; "$@" >>"$LOG" 2>&1 </dev/null; return; fi
+    "$@" >>"$LOG" 2>&1 </dev/null &
+    pid=$!
+    tput civis 2>/dev/null
+    while kill -0 "$pid" 2>/dev/null; do
+        printf '\r\e[K  %s%s%s %s %s%d s%s' "$A" "${SPIN[i++ % 10]}" "$N" "$text" "$GR" $((SECONDS - t0)) "$N"
+        sleep 0.12
+    done
+    wait "$pid"; rc=$?
+    printf '\r\e[K'; tput cnorm 2>/dev/null
+    return "$rc"
+}
+# Rahmen mit Abschlusstext: box Zeile …
+box() {
+    local l w=0
+    for l in "$@"; do [ "${#l}" -gt "$w" ] && w=${#l}; done
+    for l in "$@"; do logline "$l"; done
+    if [ "$FANCY" != 1 ]; then echo; printf '%s\n' "$@"; return 0; fi
+    printf '\n  %s╭%s╮%s\n' "$A2" "$(repeat ─ $((w + 4)))" "$N"
+    for l in "$@"; do printf '  %s│%s  %s%*s  %s│%s\n' "$A2" "$N" "$l" $((w - ${#l})) "" "$A2" "$N"; done
+    printf '  %s╰%s╯%s\n' "$A2" "$(repeat ─ $((w + 4)))" "$N"
+}
+
+# Logo als Textgrafik (installer/make_logo.py). Im Release haengt es hinten am Skript (build_release.sh).
+color_mode() {
+    case "${COLORTERM:-}" in truecolor|24bit) echo tc; return ;; esac
+    in_web_terminal && { echo tc; return; }
+    echo 256
+}
+logo_art() {   # tc|256
+    local f; f="$(dirname "$(readlink -f "$0")")/logo_$1.ans"
+    if [ -f "$f" ]; then cat "$f"; return; fi
+    sed -n "/^# __RF_LOGO_$1__\$/,/^__RF_LOGO_$1_END__\$/p" "$0" 2>/dev/null | sed '1,2d;$d'
+}
+center() {   # Text (fuer die Laenge) und Ausgabe, mittig im ganzen Fenster
+    local w; w=$(tput cols 2>/dev/null || echo 80); [[ "$w" =~ ^[0-9]+$ ]] || w=80
+    printf '%*s%s\n' $(( (w - ${#1}) / 2 > 0 ? (w - ${#1}) / 2 : 0 )) "" "$2"
+}
+logo_show() {   # Untertitel
+    logline "3D-Artmaker Installer $VERSION: $1"
+    [ "$FANCY" = 1 ] || { echo "3D-Artmaker Installer $VERSION – $1"; return 0; }
+    printf '\e[H\e[2J'
+    local cols art pad; cols=$(tput cols 2>/dev/null || echo 80); [[ "$cols" =~ ^[0-9]+$ ]] || cols=80
+    if [ "$cols" -ge 50 ] && [ "$(tput lines 2>/dev/null || echo 24)" -ge 30 ]; then
+        art=$(logo_art "$(color_mode)")
+        pad=$(( (cols - 46) / 2 )); [ "$pad" -lt 0 ] && pad=0
+        [ -n "$art" ] && { echo; printf '%b\n' "$art" | sed "s/^/$(printf '%*s' "$pad" '')/"; }
+    fi
+    local t="3D-Artmaker Installer  ·  Version $VERSION"
+    echo; center "$t" "${B}${A}3D-Artmaker${N}${B} Installer${N}  ${GR}·  Version $VERSION${N}"
+    center "$1" "${GR}$1${N}"
+}
+# Kurzer Ladebalken nach dem Logo
+splash_bar() {
+    [ "$FANCY" = 1 ] || return 0
+    local p cols; cols=$(tput cols 2>/dev/null || echo 80); [[ "$cols" =~ ^[0-9]+$ ]] || cols=80
+    BAR_IND=$(( (cols - 32 - ${#1}) / 2 )); [ "$BAR_IND" -lt 2 ] && BAR_IND=2
+    echo; tput civis 2>/dev/null
+    for p in 0 8 17 29 41 55 68 79 90 100; do bar "$p" "$1"; sleep 0.08; done
+    bar_done; tput cnorm 2>/dev/null; BAR_IND=2
+}
 
 # Fuehrt einen Befehl aus, im Probelauf wird er nur angezeigt.
 run() {
@@ -76,20 +164,39 @@ sapt() {
     if ! command -v systemd-run >/dev/null || [ ! -d /run/systemd/system ]; then
         srun env DEBIAN_FRONTEND=noninteractive "$@"; return
     fi
-    local u="3dartmaker-apt-$STAMP-$RANDOM" out rc pos=0 st
+    local u="3dartmaker-apt-$STAMP-$RANDOM" out rc pos=0 st prog=0 last kind pkg pct desc i=0 t0=$SECONDS
+    local cmd=("$@")
+    # Im Terminal: Fortschritt von apt selbst (APT::Status-Fd) als Balken, die Meldungen gehen ins Protokoll
+    if [ "$FANCY" = 1 ] && [ "$1" = apt-get ]; then prog=1; cmd=("$1" -o APT::Status-Fd=1 "${@:2}"); fi
     out=$(sudo mktemp /var/log/3dartmaker-apt.XXXXXX) || { srun env DEBIAN_FRONTEND=noninteractive "$@"; return; }
     sudo chmod 644 "$out"
     echo "$(date '+%F %T') \$ $* (systemd: $u)" >> "$LOG"
     sudo systemd-run --quiet --collect --unit="$u" --setenv=DEBIAN_FRONTEND=noninteractive /bin/sh -c \
-        'o="$1"; shift; "$@" >>"$o" 2>&1; echo $? >"$o.rc"' sh "$out" "$@" || { sudo rm -f "$out"; return 1; }
+        'o="$1"; shift; "$@" >>"$o" 2>&1; echo $? >"$o.rc"' sh "$out" "${cmd[@]}" || { sudo rm -f "$out"; return 1; }
+    [ "$prog" = 1 ] && tput civis 2>/dev/null
     while :; do
         st=0; [ -e "$out.rc" ] && st=1
-        tail -c +$((pos + 1)) "$out" | tee -a "$LOG"; pos=$(stat -c %s "$out")
+        if [ "$prog" = 1 ]; then
+            tail -c +$((pos + 1)) "$out" >> "$LOG"; pos=$(stat -c %s "$out")
+            last=$(grep -a '^\(pm\|dl\)status:' "$out" | tail -1)
+            if [ -n "$last" ]; then
+                IFS=: read -r kind pkg pct desc <<< "$last"
+                case "$kind" in dlstatus) desc="Laden: $desc" ;; *) desc="${pkg}: $desc" ;; esac
+                bar "${pct%%.*}" "$desc"
+            else printf '\r\e[K  %s%s%s Wird vorbereitet %s%d s%s' "$A" "${SPIN[i++ % 10]}" "$N" "$GR" $((SECONDS - t0)) "$N"; fi
+        else
+            tail -c +$((pos + 1)) "$out" | tee -a "$LOG"; pos=$(stat -c %s "$out")
+        fi
         [ "$st" = 1 ] && break
         systemctl is-active --quiet "$u" || [ -e "$out.rc" ] || { sleep 1; [ -e "$out.rc" ] || break; }
-        sleep 1
+        if [ "$prog" = 1 ]; then sleep 0.3; else sleep 1; fi
     done
     rc=$(cat "$out.rc" 2>/dev/null || echo 1)
+    if [ "$prog" = 1 ]; then
+        bar_done; tput cnorm 2>/dev/null
+        # Bei einem Fehler die letzten Meldungen von apt zeigen
+        [ "$rc" = 0 ] || grep -av '^\(pm\|dl\|media\)status:' "$out" | tail -15 | sed 's/^/    /'
+    fi
     sudo rm -f "$out" "$out.rc"
     return "$rc"
 }
@@ -109,21 +216,53 @@ urun() { run as_user "$@"; }
 # ---------------------------------------------------------------- Dialoge
 # Dialogfenster mit whiptail, sonst einfache Textfragen.
 W_H=22; W_W=76
+# Farben wie Mainsail mit 3D-Artmaker Design: dunkel, blauer Rahmen, tuerkis markiert
+export NEWT_COLORS='
+root=white,black
+roottext=brightcyan,black
+border=brightblue,black
+window=white,black
+shadow=black,black
+title=brightcyan,black
+textbox=white,black
+acttextbox=black,brightcyan
+button=white,blue
+actbutton=black,brightcyan
+compactbutton=lightgray,black
+listbox=white,black
+actlistbox=black,brightcyan
+sellistbox=brightcyan,black
+actsellistbox=black,brightcyan
+checkbox=white,black
+actcheckbox=black,brightcyan
+entry=white,blue
+disentry=gray,black
+label=white,black
+helpline=black,brightcyan
+emptyscale=,gray
+fullscale=,brightblue
+'
+wt() { whiptail --backtitle "3D-Artmaker Installer $VERSION   ·   Renkforce RF1000 / RF2000 / RF2000 v2   ·   Pfeiltasten, Leertaste, Enter" "$@"; }
+
+ui_head() {  # Titel Text: Frage im Textmodus
+    echo; printf '  %s▸%s %s%s%s\n' "$A" "$N" "$B" "$1" "$N"
+    printf '%b\n' "$2" | sed 's/^/    /'
+}
 
 ui_msg() {   # Titel Text
-    if [ "$UI" = whiptail ]; then whiptail --title "$1" --msgbox "$2" $W_H $W_W
-    else echo; echo "${B}$1${N}"; printf '%b\n' "$2"; [ "$YES" = 1 ] || { printf "Weiter mit Enter … "; read -r _; }; fi
+    if [ "$UI" = whiptail ]; then wt --title "$1" --ok-button "Weiter" --msgbox "$2" $W_H $W_W
+    else ui_head "$1" "$2"; [ "$YES" = 1 ] || { printf "  %sWeiter mit Enter …%s " "$A" "$N"; read -r _; }; fi
 }
 
 ui_yesno() { # Titel Text [nein] -> 0 = ja
     if [ "$YES" = 1 ]; then [ "${3:-}" = nein ] && return 1 || return 0; fi
     if [ "$UI" = whiptail ]; then
-        if [ "${3:-}" = nein ]; then whiptail --title "$1" --defaultno --yes-button "Ja" --no-button "Nein" --yesno "$2" $W_H $W_W
-        else whiptail --title "$1" --yes-button "Ja" --no-button "Nein" --yesno "$2" $W_H $W_W; fi
+        if [ "${3:-}" = nein ]; then wt --title "$1" --defaultno --yes-button "Ja" --no-button "Nein" --yesno "$2" $W_H $W_W
+        else wt --title "$1" --yes-button "Ja" --no-button "Nein" --yesno "$2" $W_H $W_W; fi
         return $?
     fi
     local d="J/n"; [ "${3:-}" = nein ] && d="j/N"
-    echo; echo "${B}$1${N}"; printf '%b\n' "$2"; printf "[%s] " "$d"; read -r a
+    ui_head "$1" "$2"; printf "  %sAntwort [%s]:%s " "$A" "$d" "$N"; read -r a
     case "${a:-x}" in j|J|ja|Ja|y|Y) return 0 ;; n|N|nein|Nein) return 1 ;; esac
     [ "${3:-}" = nein ] && return 1 || return 0
 }
@@ -133,17 +272,17 @@ ui_menu() {  # Titel Text Vorgabe tag text tag text …  -> Auswahl auf stdout
     if [ "$YES" = 1 ]; then echo "$def"; return 0; fi
     if [ "$UI" = whiptail ]; then
         local lh=$(( $# / 2 )); [ "$lh" -gt 10 ] && lh=10
-        whiptail --title "$t" --notags --default-item "$def" --ok-button "Weiter" --cancel-button "Abbrechen" \
+        wt --title "$t" --notags --default-item "$def" --ok-button "Weiter" --cancel-button "Abbrechen" \
             --menu "$x" $W_H $W_W "$lh" "$@" 3>&1 1>&2 2>&3 || { echo "__abbruch__"; return 1; }
         return 0
     fi
     local tags=() i=1 a
-    { echo; echo "${B}$t${N}"; printf '%b\n' "$x"; } >&2
+    ui_head "$t" "$x" >&2
     while [ $# -gt 0 ]; do
         tags+=("$1"); local m=" "; [ "$1" = "$def" ] && m="*"
         printf "  %s%d) %s\n" "$m" "$i" "$2" >&2; shift 2; i=$((i+1))
     done
-    printf "Nummer [Enter = *]: " >&2; read -r a
+    printf "  %sNummer [Enter = *]:%s " "$A" "$N" >&2; read -r a
     if [ -z "$a" ]; then echo "$def"
     elif [[ "$a" =~ ^[0-9]+$ ]] && [ "$a" -ge 1 ] && [ "$a" -le ${#tags[@]} ]; then echo "${tags[$((a-1))]}"
     else echo "$def"; fi
@@ -155,13 +294,13 @@ ui_check() { # Titel Text tag text on|off …  -> ausgewaehlte Tags, durch Leerz
         local out=""; while [ $# -gt 0 ]; do [ "$3" = on ] && out="$out $1"; shift 3; done; echo "$out"; return 0
     fi
     if [ "$UI" = whiptail ]; then
-        whiptail --title "$t" --separate-output --ok-button "Weiter" --cancel-button "Abbrechen" \
+        wt --title "$t" --separate-output --ok-button "Weiter" --cancel-button "Abbrechen" \
             --checklist "$x\n\nLeertaste = an/aus, Enter = weiter" $W_H $W_W 8 "$@" 3>&1 1>&2 2>&3 | tr '\n' ' ' \
             || { echo "__abbruch__"; return 1; }
         return 0
     fi
     local out="" a
-    { echo; echo "${B}$t${N}"; printf '%b\n' "$x"; } >&2
+    ui_head "$t" "$x" >&2
     while [ $# -gt 0 ]; do
         local d="j/N"; [ "$3" = on ] && d="J/n"
         printf "  %-16s %s [%s] " "$1" "$2" "$d" >&2; read -r a
@@ -174,12 +313,12 @@ ui_check() { # Titel Text tag text on|off …  -> ausgewaehlte Tags, durch Leerz
 ui_input() {  # Titel Text Vorgabe -> Eingabe auf stdout (Abbrechen = Vorgabe, Rueckgabe 1)
     if [ "$YES" = 1 ]; then echo "$3"; return 0; fi
     if [ "$UI" = whiptail ]; then
-        whiptail --title "$1" --ok-button "OK" --cancel-button "Zurück" --inputbox "$2" $W_H $W_W "$3" 3>&1 1>&2 2>&3 \
+        wt --title "$1" --ok-button "OK" --cancel-button "Zurück" --inputbox "$2" $W_H $W_W "$3" 3>&1 1>&2 2>&3 \
             || { echo "$3"; return 1; }
         return 0
     fi
     local a
-    { echo; echo "${B}$1${N}"; printf '%b\n' "$2"; printf "[%s] " "$3"; } >&2
+    { ui_head "$1" "$2"; printf "  %sEingabe [%s]:%s " "$A" "$3" "$N"; } >&2
     read -r a; echo "${a:-$3}"
 }
 
@@ -279,8 +418,7 @@ check_system() {
         else fail "Ohne diese Programme geht es nicht weiter."; fi
     else ok "Benötigte Programme vorhanden"; fi
 
-    say "Suche nach Systemupdates …"
-    if [ "$PROBE" = 0 ]; then need_sudo; sudo apt-get update -qq >>"$LOG" 2>&1 || warn "apt-get update meldet einen Fehler (siehe $LOG)"; fi
+    if [ "$PROBE" = 0 ]; then need_sudo; spin "Suche nach Systemupdates" sudo apt-get update -qq || warn "apt-get update meldet einen Fehler (siehe $LOG)"; fi
     UPGRADABLE=$(apt-get -s upgrade 2>/dev/null | grep -c '^Inst ' || true)
     if [ "${UPGRADABLE:-0}" -gt 0 ]; then warn "$UPGRADABLE Systempakete können aktualisiert werden"
     else ok "System ist aktuell"; fi
@@ -461,7 +599,7 @@ edit_values() {
     local spec=("$@") i sel v
     [ "$YES" = 1 ] && return 0
     if [ "$UI" != whiptail ]; then
-        { echo; echo "${B}$t${N}"; printf '%b\n' "$x"; } >&2
+        ui_head "$t" "$x" >&2
         for ((i=0; i<${#spec[@]}; i+=3)); do
             while :; do
                 v=$(ui_input "$t" "${spec[i+1]}${spec[i+2]:+ ($(unit "${spec[i+2]}"))}" "$(fget "${spec[i]}")"); v=${v/,/.}
@@ -666,11 +804,18 @@ release_download() {   # Dateien … -> in $WORK, geprueft gegen SHA256SUMS
     [ -n "$LATEST_TAG" ] || fail "Neueste Version von $REPO nicht gefunden"
     local base="https://github.com/$REPO/releases/download/$LATEST_TAG" f
     fetch "$base/SHA256SUMS" "$WORK/SHA256SUMS" || fail "SHA256SUMS nicht geladen"
+    local n=$# i=0
     for f in "$@"; do
+        bar $(( i * 100 / n )) "Lade $f"
         fetch "$base/$f" "$WORK/$f" || fail "$f nicht geladen"
         (cd "$WORK" && grep " $f\$" SHA256SUMS | sha256sum -c --quiet) || fail "Prüfsumme von $f stimmt nicht"
-        ok "$f geladen und geprüft"
+        i=$((i + 1))
+        if [ "$FANCY" = 1 ]; then logline "$f geladen und geprüft"; else ok "$f geladen und geprüft"; fi
     done
+    if [ "$FANCY" = 1 ]; then
+        bar 100 "fertig"; sleep 0.2; bar_done
+        if [ "$n" = 1 ]; then ok "$1 geladen und geprüft"; else ok "$n Dateien geladen, Prüfsummen stimmen"; fi
+    fi
 }
 
 install_packages() {   # Paketnamen …
@@ -955,6 +1100,7 @@ choose_theme() {
 install_theme() {
     [ "$THEME" = 1 ] || return 0
     head1 "Mainsail-Design"
+    hint "Farben und Logo der Weboberfläche."
     theme_fetch || { warn "Design konnte nicht geladen werden, übersprungen"; return 0; }
     theme_apply_all
 }
@@ -962,6 +1108,7 @@ install_theme() {
 upgrade_theme() {   # liegt das Design bei einem Drucker, kommt es auf alle
     [ -n "$(theme_dirs)" ] || return 0
     head1 "Mainsail-Design"
+    hint "Farben und Logo der Weboberfläche."
     theme_fetch || { warn "Design konnte nicht geladen werden, übersprungen"; return 0; }
     theme_apply_all
 }
@@ -1081,16 +1228,22 @@ klipper_state() {   # Moonraker-Port -> ready, startup, error, shutdown oder lee
         | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["state"])' 2>/dev/null
 }
 
-klipper_wait() {   # Moonraker-Port -> 0 = bereit
-    local i s
-    sleep 5
-    for i in $(seq 30); do
-        s=$(klipper_state "$1")
-        [ "$s" = ready ] && return 0
-        [ "$s" = error ] && [ "$i" -gt 5 ] && return 1
-        sleep 2
+klipper_wait() {   # Moonraker-Port -> 0 = bereit (bis etwa 70 s, im Terminal mit Drehsymbol)
+    local s tries=0 rc=1 t0=$SECONDS next=$((SECONDS + 5)) i=0
+    [ "$FANCY" = 1 ] && tput civis 2>/dev/null
+    while [ $((SECONDS - t0)) -lt 70 ]; do
+        if [ "$SECONDS" -ge "$next" ]; then
+            s=$(klipper_state "$1"); tries=$((tries + 1)); next=$((SECONDS + 2))
+            [ "$s" = ready ] && { rc=0; break; }
+            [ "$s" = error ] && [ "$tries" -gt 5 ] && break
+        fi
+        if [ "$FANCY" = 1 ]; then
+            printf '\r\e[K  %s%s%s Klipper startet neu %s%d s%s' "$A" "${SPIN[i++ % 10]}" "$N" "$GR" $((SECONDS - t0)) "$N"
+            sleep 0.12
+        else sleep 1; fi
     done
-    return 1
+    [ "$FANCY" = 1 ] && { printf '\r\e[K'; tput cnorm 2>/dev/null; }
+    return "$rc"
 }
 
 upgrade_zmax() {
@@ -1660,9 +1813,10 @@ self_update() {
 }
 
 do_upgrade() {
-    echo "${B}3D-Artmaker Upgrade${N} (Installer $VERSION)"
+    logo_show "Upgrade: alles auf den neuesten Stand bringen"
+    splash_bar "Verbindung zu GitHub wird geprüft"
     detect
-    curl -fsI --max-time 10 https://github.com >/dev/null 2>&1 || fail "Keine Verbindung zu github.com"
+    curl -fsI --max-time 10 https://github.com >/dev/null 2>&1 || fail "Keine Verbindung zu github.com. Ist der Drucker mit dem Internet verbunden?"
     if ! commands_ok; then
         head1 "Befehl 3DArtmaker-upgrade"
         link_commands && ok "Befehle wieder angelegt: $COMMANDS"
@@ -1671,6 +1825,7 @@ do_upgrade() {
     LATEST_TAG=$(gh_latest "$REPO"); [ -n "$LATEST_TAG" ] || fail "Neueste Version nicht gefunden"
     local v=${LATEST_TAG#v} p cur todo=()
     head1 "3D-Artmaker-Pakete (neueste Version $v)"
+    hint "Prüft, ob es neue Versionen der installierten Pakete gibt."
     for p in $OUR_PACKAGES; do
         pkg_installed "$p" || continue
         cur=$(pkg_version "$p")
@@ -1685,7 +1840,8 @@ do_upgrade() {
 
     if [ -d "$KHOME/klipper/.git" ] && [ "$FORK" = 1 ]; then
         head1 "Klipper (RF-Fork)"
-        as_user git -C "$KHOME/klipper" fetch -q origin 2>/dev/null || warn "git fetch für Klipper fehlgeschlagen"
+        hint "Klipper steuert den Drucker. Neues Klipper kommt über Firmware-Update in Mainsail."
+        spin "Suche nach neuem Klipper" as_user git -C "$KHOME/klipper" fetch -q origin || warn "git fetch für Klipper fehlgeschlagen"
         local behind; behind=$(as_user git -C "$KHOME/klipper" rev-list --count HEAD..origin/master 2>/dev/null || echo 0)
         if [ "${behind:-0}" -gt 0 ]; then
             warn "Klipper: $behind neue Änderung(en). Aktualisiere Klipper und Firmware zusammen in Mainsail: Firmware-Update → Update starten."
@@ -1703,7 +1859,8 @@ do_upgrade() {
     upgrade_hotend
 
     head1 "Betriebssystem"
-    [ "$PROBE" = 1 ] || { need_sudo; sudo apt-get update -qq >>"$LOG" 2>&1; }
+    hint "Sicherheits- und Systemupdates für Linux auf dem Raspberry Pi."
+    [ "$PROBE" = 1 ] || { need_sudo; spin "Suche nach Systemupdates" sudo apt-get update -qq; }
     UPGRADABLE=$(apt-get -s upgrade 2>/dev/null | grep -c '^Inst ' || true)
     if [ "${UPGRADABLE:-0}" -gt 0 ]; then
         warn "$UPGRADABLE Systempakete können aktualisiert werden"
@@ -1711,12 +1868,15 @@ do_upgrade() {
             if printer_busy; then warn "Gerade läuft ein Druck, übersprungen."; else need_sudo; sapt apt-get upgrade -y; fi
         fi
     else ok "System ist aktuell"; fi
-    echo; ok "Fertig. Protokoll: $LOG"
+    box "✔ Fertig! Alles ist geprüft." "" "Mainsail im Browser mit F5 neu laden." "Protokoll: $LOG"
 }
 
 # ---------------------------------------------------------------- Ablauf
 do_install() {
     [ "$(id -u)" = 0 ] && [ -z "${SUDO_USER:-}" ] && warn "Starte den Installer am besten als normaler Benutzer (pi oder mks), nicht als root."
+    logo_show "Klipper für Renkforce RF1000 · RF2000 · RF2000 v2"
+    splash_bar "Installer wird gestartet"
+    [ "$UI" = whiptail ] && sleep 1
     ui_msg "$TITLE" "Willkommen beim 3D-Artmaker Installer (Version $VERSION).\n\nEr prüft dein System, fragt wie im Renkforce Config Creator nach deinem Drucker und installiert dann, was du auswählst:\n\n• Klipper-Config wie im Config Creator erzeugen (Renkforce-Board mit ATmega2560 oder MKS SKIPR)\n• RF-Klipper, Firmware-Update, System Terminal, Logo\n\nMarlin ist nicht Teil des Installers (Firmware von github.com/Dennis02121978/Marlin-RFxxxx selbst flashen).\n\nVor jeder Änderung wird nachgefragt.$( [ "$PROBE" = 1 ] && echo '\n\nPROBELAUF: Es wird nichts verändert.')"
     check_system
     choose
@@ -1753,17 +1913,17 @@ do_install() {
         head1 "Slicer (OrcaSlicer)"
         gen slicer "$FORM" | tee -a "$LOG"
     fi
-    echo; ok "Fertig. Später aktualisieren mit: 3DArtmaker-upgrade"
+    box "✔ Fertig! 3D-Artmaker ist eingerichtet." "" "Mainsail im Browser mit F5 neu laden." "Später alles aktualisieren mit:  3DArtmaker-upgrade" "Protokoll: $LOG"
 }
 
 # Nur die Befehle wieder anlegen (z. B. nach versehentlichem Loeschen), sonst nichts aendern
 do_commands() {
-    echo "${B}3D-Artmaker Befehle anlegen${N} (Installer $VERSION)"
+    logo_show "Befehle 3DArtmaker-upgrade und 3DArtmaker-install anlegen"
     if commands_ok && [ "$(readlink -f "$0")" = "$LIBDIR/3dartmaker.sh" ]; then ok "Befehle sind vorhanden: $COMMANDS"; return 0; fi
     link_commands || fail "Befehle konnten nicht angelegt werden (siehe $LOG)"
     commands_ok || [ "$PROBE" = 1 ] || fail "Befehle konnten nicht angelegt werden (siehe $LOG)"
     ok "Befehle angelegt: $COMMANDS"
-    say "Weiter mit: 3DArtmaker-upgrade"
+    box "✔ Fertig! Die Befehle sind wieder da." "" "Weiter mit:  3DArtmaker-upgrade"
 }
 
 case "$MODE" in

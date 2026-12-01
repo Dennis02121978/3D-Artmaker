@@ -64,6 +64,72 @@
   }
   .box code + p { margin-top: 4px; }
   .box h2 { font-size: 14px; margin: 14px 0 0; }
+  .box .tip { font-size: 12px; margin: 0 0 10px; }
+  .cmd {
+    position: relative;
+    display: block;
+    width: 100%;
+    margin: 0 0 8px;
+    padding: 8px 44px 8px 10px;
+    text-align: left;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    color: var(--muted);
+    font: 12px/1.35 Roboto, "Segoe UI", Arial, sans-serif;
+    cursor: pointer;
+    transition: border-color .15s, background .15s, transform .1s;
+  }
+  .cmd:last-child { margin-bottom: 0; }
+  .cmd:hover { border-color: var(--accent); background: #0f1a35; }
+  .cmd:active { transform: scale(.98); }
+  .cmd:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .cmd code {
+    display: block;
+    margin: 0 0 3px;
+    padding: 0;
+    background: none;
+    color: #7fb2ff;
+    font: 600 13px/1.4 ui-monospace, Consolas, "Courier New", monospace;
+  }
+  .cmd .run {
+    position: absolute;
+    top: 50%;
+    right: 8px;
+    width: 28px;
+    height: 28px;
+    margin-top: -14px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    opacity: .85;
+  }
+  .cmd .run:hover { opacity: 1; filter: brightness(1.15); }
+  .cmd.danger code { color: #ff9a8a; }
+  .cmd.danger .run { background: #b3412f; }
+  main { position: relative; }
+  .toast {
+    position: absolute;
+    left: 50%;
+    bottom: 18px;
+    transform: translate(-50%, 20px);
+    max-width: 90%;
+    padding: 10px 16px;
+    border-radius: 8px;
+    background: #1d2d57;
+    border: 1px solid var(--accent);
+    color: var(--text);
+    box-shadow: 0 4px 18px rgba(0, 0, 0, .6);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .2s, transform .2s;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  .toast.warn { border-color: #febc2e; }
   .btn {
     display: block;
     text-align: center;
@@ -134,12 +200,20 @@
   </div>
   <div class="box">
     <h1>3D-Artmaker Befehle</h1>
-    <code>3DArtmaker-upgrade</code>
-    <p>Pakete, Mainsail-Design und Klipper prüfen und aktualisieren.</p>
-    <code>3DArtmaker-install</code>
-    <p>Installer: Config erzeugen, Pakete und Design wählen. <b>--probe</b> zeigt nur, was er täte.</p>
-    <code>sudo rf-multi</code>
-    <p>Weiteren Drucker einrichten. Auch: <b>list</b> und <b>remove NAME</b>.</p>
+    <p class="tip"><b>Klick</b> schreibt den Befehl ins Terminal, du startest ihn mit <b>Enter</b>. <b>▶</b> startet ihn sofort.</p>
+    <button type="button" class="cmd" data-cmd="3DArtmaker-upgrade"><code>3DArtmaker-upgrade</code>Alles aktualisieren: Pakete, Mainsail-Design, Klipper prüfen.<span class="run" title="Sofort starten">▶</span></button>
+    <button type="button" class="cmd" data-cmd="3DArtmaker-upgrade --probe"><code>3DArtmaker-upgrade --probe</code>Nur anzeigen, was sich ändern würde. Ändert nichts.<span class="run" title="Sofort starten">▶</span></button>
+    <button type="button" class="cmd" data-cmd="3DArtmaker-install"><code>3DArtmaker-install</code>Installer: Config erzeugen, Pakete und Design wählen.<span class="run" title="Sofort starten">▶</span></button>
+    <button type="button" class="cmd" data-cmd="sudo rf-multi"><code>sudo rf-multi</code>Weiteren Drucker an diesem Pi einrichten.<span class="run" title="Sofort starten">▶</span></button>
+    <button type="button" class="cmd" data-cmd="sudo rf-multi list"><code>sudo rf-multi list</code>Alle Drucker und ihre Anschlüsse anzeigen.<span class="run" title="Sofort starten">▶</span></button>
+  </div>
+  <div class="box">
+    <h1>System</h1>
+    <button type="button" class="cmd" data-cmd="hostname -I"><code>hostname -I</code>IP-Adresse des Druckers im Netzwerk.<span class="run" title="Sofort starten">▶</span></button>
+    <button type="button" class="cmd" data-cmd="df -h /"><code>df -h /</code>Freier Platz auf der Speicherkarte.<span class="run" title="Sofort starten">▶</span></button>
+    <button type="button" class="cmd" data-cmd="free -h"><code>free -h</code>Arbeitsspeicher (RAM): belegt und frei.<span class="run" title="Sofort starten">▶</span></button>
+    <button type="button" class="cmd" data-cmd="passwd"><code>passwd</code>Eigenes Passwort ändern. Sehr empfohlen!<span class="run" title="Sofort starten">▶</span></button>
+    <button type="button" class="cmd danger" data-cmd="sudo reboot" data-confirm="Den Raspberry Pi jetzt neu starten? Ein laufender Druck bricht dabei ab."><code>sudo reboot</code>Raspberry Pi neu starten. Nicht während eines Drucks!<span class="run" title="Sofort starten">▶</span></button>
   </div>
   <a class="btn" href="/">Zurück zu Mainsail</a>
   <a class="btn ghost" href="https://3d-artmaker.de" target="_blank" rel="noopener">Forum 3d-artmaker.de</a>
@@ -152,12 +226,47 @@
     <button type="button" id="reload" title="Neue Sitzung starten">Neu verbinden</button>
   </div>
   <iframe id="tty" src="tty/" title="Terminal"></iframe>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </main>
 <script>
   document.getElementById("host").textContent = "Terminal – " + location.hostname;
   var f = document.getElementById("tty");
   document.getElementById("reload").onclick = function () { f.src = "tty/"; f.focus(); };
   f.addEventListener("load", function () { f.focus(); });
+
+  // Befehle per Klick ins Terminal (ttyd stellt das xterm.js-Terminal als window.term bereit)
+  var toast = document.getElementById("toast"), toastTimer;
+  function say(text, warn) {
+    toast.textContent = text;
+    toast.className = "toast show" + (warn ? " warn" : "");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toast.className = "toast" + (warn ? " warn" : ""); }, 3200);
+  }
+  function terminal() {
+    try { return f.contentWindow.term || null; } catch (e) { return null; }
+  }
+  function currentLine(t) {
+    var b = t.buffer.active, l = b.getLine(b.baseY + b.cursorY);
+    return l ? l.translateToString(true) : "";
+  }
+  function send(t, data) {
+    if (typeof t.input === "function") t.input(data, true);
+    else t.paste(data);
+  }
+  document.querySelectorAll(".cmd").forEach(function (el) {
+    el.addEventListener("click", function (ev) {
+      var cmd = el.getAttribute("data-cmd"), run = !!ev.target.closest(".run"), t = terminal();
+      if (!t) { say("Das Terminal ist noch nicht bereit. Einen Moment, oder „Neu verbinden“.", true); return; }
+      if (/(login|Benutzer|Passwort|Password)\s*:\s*$/i.test(currentLine(t))) {
+        say("Bitte zuerst anmelden: Benutzer und Passwort eingeben, dann noch einmal klicken.", true);
+        t.focus(); return;
+      }
+      if (run && el.hasAttribute("data-confirm") && !confirm(el.getAttribute("data-confirm"))) return;
+      send(t, "\x15" + cmd + (run ? "\r" : ""));
+      t.focus();
+      say(run ? "Gestartet: " + cmd : "Eingefügt: " + cmd + "  →  mit Enter starten");
+    });
+  });
 </script>
 </body>
 </html>

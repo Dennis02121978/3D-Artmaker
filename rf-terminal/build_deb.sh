@@ -20,6 +20,9 @@ install -m 755 files/ttyd.aarch64 files/ttyd.armhf files/ttyd.x86_64 "$LIB/bin/"
 # Seite mit Logo (dasselbe Logo wie beim BootScreen)
 install -D -m 644 index.html "$ROOT/usr/share/rf-terminal/index.html"
 install -m 644 ../skipr-bootlogo/logo.png "$ROOT/usr/share/rf-terminal/logo.png"
+# Logo als Textgrafik fuer die Anmeldung im Terminal (installer/make_logo.py)
+install -m 644 ../installer/logo_tc.ans "$ROOT/usr/share/rf-terminal/logo.ans"
+install -m 644 ../installer/logo_wide.ans "$ROOT/usr/share/rf-terminal/logo_wide.ans"
 install -m 644 packaging/rf-terminal.service "$ROOT/lib/systemd/system/"
 install -m 755 packaging/preinst packaging/postinst packaging/prerm packaging/postrm "$ROOT/DEBIAN/"
 sed "s/@VERSION@/$VERSION/" packaging/control > "$ROOT/DEBIAN/control"

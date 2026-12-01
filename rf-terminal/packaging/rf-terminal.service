@@ -11,6 +11,7 @@ Group=nogroup
 Environment=TERM=xterm-256color LANG=C.UTF-8 HOME=/tmp
 ExecStart=/usr/lib/rf-terminal/ttyd --interface 127.0.0.1 --port 7683 --writable --check-origin --max-clients 4 \
     -t titleFixed=System-Terminal -t fontSize=15 -t disableLeaveAlert=true -t disableResizeOverlay=true \
+    -t 'theme={"background":"#0b1226","foreground":"#e8edf9","cursor":"#7fb2ff","selectionBackground":"#26386b","black":"#0b1226"}' \
     /usr/lib/rf-terminal/rf-login
 Restart=always
 RestartSec=3
