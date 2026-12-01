@@ -1477,6 +1477,32 @@ upgrade_scroll() {
     done
 }
 
+# ---------------------------------------------------------------- Hotends ausrichten (rf-update)
+# Der Menüpunkt kommt sonst nur beim Installieren/Aktualisieren von rf-update dazu. Bei jedem
+# Upgrade und nach dem Einspielen einer Config neu abgleichen: jeder Drucker mit [extruder1]
+# (eine Instanz oder rf-multi) bekommt ihn mit seinem eigenen Web-Port, Single-Drucker verlieren ihn.
+HOTEND_SETUP=/usr/lib/rf-update/setup_host.py
+upgrade_hotend() {
+    pkg_installed rf-update && [ -f "$HOTEND_SETUP" ] && [ -d /usr/share/rf-update-hotend ] || return 0
+    local d dual=()
+    for d in "$KHOME/printer_data" "$KHOME"/printer_*_data; do
+        grep -qs '^\[extruder1\]' "$d/config/printer.cfg" && dual+=("$d")
+    done
+    head1 "Hotends ausrichten"
+    if [ "$PROBE" = 1 ]; then
+        for d in "${dual[@]}"; do say "  [Probe] ~/${d##*/}: Menüpunkt Hotends ausrichten"; done
+        return 0
+    fi
+    need_sudo
+    if grep -q '"hotend"' "$HOTEND_SETUP"; then run sudo /usr/bin/python3 "$HOTEND_SETUP" hotend "$KUSER"
+    else run sudo /usr/bin/python3 "$HOTEND_SETUP" install "$KUSER"; fi
+    for d in "${dual[@]}"; do
+        if grep -qs '"/hotend/' "$d/config/.theme/navi.json"; then ok "~/${d##*/}: Menüpunkt Hotends ausrichten"
+        else warn "~/${d##*/}: Menüpunkt Hotends ausrichten konnte nicht eingetragen werden (siehe $LOG)"; fi
+    done
+    [ ${#dual[@]} -gt 0 ] || ok "Kein Drucker mit zwei Hotends, kein Menüpunkt nötig"
+}
+
 klon_needed() {   # Datenordner -> 0 = Dual mit [gcode_macro T1], aber noch ohne klon.cfg
     local c="$1/config"
     [ -f "$c/printer.cfg" ] || return 1
@@ -1597,6 +1623,7 @@ do_upgrade() {
     upgrade_zjog
     upgrade_klon
     upgrade_scroll
+    upgrade_hotend
 
     head1 "Betriebssystem"
     [ "$PROBE" = 1 ] || { need_sudo; sudo apt-get update -qq >>"$LOG" 2>&1; }
@@ -1629,6 +1656,7 @@ do_install() {
     restart_klipper
     # Behaltene Config: den Z-Max-Endstop dazu eintragen (RF2000 / RF2000 v2)
     [ "$CONFIG_CHOICE" = keep ] && { upgrade_zmax; upgrade_output_macro; upgrade_zvel; upgrade_m600; upgrade_zjog; upgrade_klon; upgrade_scroll; }
+    upgrade_hotend
     install_theme
     install_commands
     local next="Fertig!\n\n"

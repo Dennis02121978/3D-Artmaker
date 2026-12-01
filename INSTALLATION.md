@@ -393,6 +393,8 @@ Der Knopf **Abbrechen** schaltet jederzeit alle Heizungen aus und fährt das Bet
 
 Bei mehreren Druckern an einem Pi trägt der Menüpunkt den Web-Port des Druckers (zum Beispiel `/hotend/?web=81`). Hast du in Mainsail über **Drucker** auf einen anderen Drucker umgeschaltet, wechselt die Seite deshalb selbst zu dessen Port und steuert immer den richtigen Drucker.
 
+Fehlt der Menüpunkt (zum Beispiel weil der Drucker erst später auf zwei Hotends umgebaut wurde), starte `3DArtmaker-upgrade`. Es trägt ihn bei jedem Drucker mit zwei Hotends nach, egal ob ein Drucker oder mehrere am Pi.
+
 ---
 
 ### Mehrere Drucker an einem Raspberry Pi

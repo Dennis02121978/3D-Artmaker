@@ -275,6 +275,11 @@ def main():
         install_hotend_nginx()
         install_hotend_navi(user)
         updates.register(user, MARKER, TITLE, FOLDER)
+    elif action == "hotend":
+        # Nur "Hotends ausrichten" neu einrichten (3DArtmaker-upgrade, Installer, rf-multi):
+        # jeder Drucker mit [extruder1] bekommt den Menuepunkt mit seinem Web-Port, andere verlieren ihn.
+        install_hotend_nginx()
+        install_hotend_navi(user)
     elif action == "remove":
         write_nginx(strip_nginx)
         remove_navi(user)

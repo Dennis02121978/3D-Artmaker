@@ -401,6 +401,13 @@ def sync_klipperscreen(home, user):
             run(["systemctl", "restart", "KlipperScreen.service"], check=False)
 
 
+def sync_hotend(user):
+    """Menuepunkt "Hotends ausrichten" (rf-update) fuer jeden Drucker mit zwei Hotends, mit eigenem Web-Port."""
+    setup = "/usr/lib/rf-update/setup_host.py"
+    if os.path.exists(setup) and os.path.isdir("/usr/share/rf-update-hotend"):
+        run(["/usr/bin/python3", setup, "hotend", user], check=False)
+
+
 def add(home, user, name, serial, template):
     if not NAME_RE.match(name):
         raise Abort("Der Name darf nur Buchstaben, Ziffern, - und _ enthalten (ohne Leerzeichen).")
@@ -436,6 +443,7 @@ def add(home, user, name, serial, template):
             "'sudo rf-multi sync' nachtragen." % name)
     sync_mainsail(home)
     sync_klipperscreen(home, user)
+    sync_hotend(user)
     ip = host_ip()
     say("")
     say("Fertig. Der Drucker %s ist eingerichtet:" % name)
@@ -558,6 +566,7 @@ def main():
         elif args.cmd == "sync":
             sync_mainsail(home)
             sync_klipperscreen(home, user)
+            sync_hotend(user)
             say("Mainsail und KlipperScreen abgeglichen.")
         elif args.cmd == "add":
             add(home, user, args.name, args.serial, args.config)
@@ -565,6 +574,7 @@ def main():
             remove(home, args.name)
             sync_mainsail(home)
             sync_klipperscreen(home, user)
+            sync_hotend(user)
         else:
             wizard(home, user)
     except Abort as e:
