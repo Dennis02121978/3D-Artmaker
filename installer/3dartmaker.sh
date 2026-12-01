@@ -322,14 +322,14 @@ ui_input() {  # Titel Text Vorgabe -> Eingabe auf stdout (Abbrechen = Vorgabe, R
     read -r a; echo "${a:-$3}"
 }
 
-abort_if() { [ "$1" = "__abbruch__" ] && { say "Abgebrochen. Es wurde nichts weiter geändert."; exit 0; }; }
+abort_if() { [ "$1" = "__abbruch__" ] && { say "  Abgebrochen. Es wurde nichts weiter geändert."; exit 0; }; }
 
 # ---------------------------------------------------------------- Hilfen
 need_sudo() {
     [ "$PROBE" = 1 ] && return 0
     [ "$(id -u)" = 0 ] && return 0
     sudo -n true 2>/dev/null && return 0
-    say "Für die Installation braucht der Installer Administratorrechte (sudo)."
+    say "  Für die Installation braucht der Installer Administratorrechte (sudo)."
     sudo -v || fail "Ohne sudo geht es nicht."
 }
 
@@ -516,7 +516,7 @@ protect_printer_cfg() {
     [ "$CONFIG_CHOICE" != keep ] && [ -f "$KHOME/$TARGET_DIR/config/printer.cfg" ] || return 0
     ui_yesno "printer.cfg ist schon da" "In ~/$TARGET_DIR/config gibt es schon eine printer.cfg.\n\nJA: Sie wird ERSETZT. Eigene Änderungen gehen verloren (die alte Config liegt danach in ~/3dartmaker-backup).\n\nNEIN: Sie bleibt erhalten, es wird nur Fehlendes ergänzt (Z-Max-Endstop, Display, LED).\n\nprinter.cfg ersetzen?" nein && return 0
     CONFIG_CHOICE=keep
-    say "printer.cfg bleibt erhalten, es wird nur Fehlendes ergänzt."
+    say "  printer.cfg bleibt erhalten, es wird nur Fehlendes ergänzt."
 }
 
 summary_text() {
@@ -553,7 +553,7 @@ prepare_generator() {
     elif command -v nodejs >/dev/null; then JS=(nodejs)
     else
         # quickjs nur herunterladen und entpacken, nicht installieren (1,9 MB, kein sudo noetig)
-        say "Lade quickjs für den Config-Generator (wird nicht installiert) …"
+        say "  Lade quickjs für den Config-Generator (wird nicht installiert) …"
         mkdir -p "$WORK/qjs"
         if (cd "$WORK/qjs" && apt-get download quickjs >>"$LOG" 2>&1) \
             && dpkg-deb -x "$(ls "$WORK"/qjs/quickjs_*.deb | head -1)" "$WORK/qjs/root" 2>>"$LOG" \
@@ -775,7 +775,7 @@ ensure_klipper_base() {
         local ru=(); [ "$(id -u)" = 0 ] && ru=(sudo -u "$RUSER" -H)
         [ -d "$RHOME/kiauh" ] || run "${ru[@]}" git clone https://github.com/dw-0/kiauh.git "$RHOME/kiauh"
         [ "$PROBE" = 1 ] || "${ru[@]}" "$RHOME/kiauh/kiauh.sh"
-        say "Starte danach den Installer erneut: bash $0"
+        say "  Starte danach den Installer erneut: bash $0"
         exit 0
     fi
     fail "Ohne Klipper, Moonraker und Mainsail kann die Klipper-Variante nicht eingerichtet werden."
@@ -915,7 +915,7 @@ unpack_into_config() {   # ZIP [Unterordner]
         fi
     else src="$WORK/cfg/$sub"; fi
     [ -f "$src/printer.cfg" ] || fail "In der ZIP fehlt printer.cfg"
-    say "Dateien: $(cd "$src" && ls | tr '\n' ' ')"
+    say "  Dateien: $(cd "$src" && ls | tr '\n' ' ')"
     chmod -R a+rX "$WORK"
     urun cp -f "$src"/*.cfg "$c/"
     [ -f "$src/LIESMICH.txt" ] && urun cp -f "$src/LIESMICH.txt" "$c/"
@@ -1804,7 +1804,7 @@ self_update() {
     local tag; tag=$(gh_latest "$REPO") || return 0
     [ -n "$tag" ] || return 0
     dpkg --compare-versions "${tag#v}" gt "$VERSION" || return 0
-    say "Neue Installer-Version ${tag#v} (installiert $VERSION) wird geladen …"
+    say "  Neue Installer-Version ${tag#v} (installiert $VERSION) wird geladen …"
     LATEST_TAG=$tag; release_download 3dartmaker-install.sh
     if [ "$PROBE" = 1 ]; then say "  [Probe] Installer würde ersetzt"; return 0; fi
     sudo install -D -m 755 "$WORK/3dartmaker-install.sh" "$LIBDIR/3dartmaker.sh"
@@ -1884,7 +1884,7 @@ do_install() {
     choose_packages
     choose_config
     choose_theme
-    ui_yesno "Zusammenfassung" "$(summary_text)\nSo installieren?" || { say "Abgebrochen."; exit 0; }
+    ui_yesno "Zusammenfassung" "$(summary_text)\nSo installieren?" || { say "  Abgebrochen."; exit 0; }
     need_sudo
     switch_fork
     # shellcheck disable=SC2086
