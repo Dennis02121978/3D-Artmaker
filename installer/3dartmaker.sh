@@ -242,7 +242,7 @@ helpline=black,brightcyan
 emptyscale=,gray
 fullscale=,brightblue
 '
-wt() { whiptail --backtitle "3D-Artmaker Installer $VERSION   ·   Renkforce RF1000 / RF2000 / RF2000 v2   ·   Pfeiltasten, Leertaste, Enter" "$@"; }
+wt() { whiptail --backtitle "3D-Artmaker Installer $VERSION  ·  Pfeiltasten, Leertaste, Enter" "$@"; }
 
 ui_head() {  # Titel Text: Frage im Textmodus
     echo; printf '  %s▸%s %s%s%s\n' "$A" "$N" "$B" "$1" "$N"
@@ -829,7 +829,7 @@ install_packages() {   # Paketnamen …
     need_sudo
     local debs=(); for p in "${files[@]}"; do debs+=("$WORK/$p"); done
     if [[ " $* " == *" rf-terminal "* ]] && pkg_installed rf-terminal && in_web_terminal; then
-        say "Hinweis: Du arbeitest im System Terminal. Es bleibt offen, die neue Version startet nach dem Abmelden."
+        info "Hinweis: Du arbeitest im System Terminal. Es bleibt offen, die neue Version startet nach dem Abmelden."
     fi
     sapt apt-get install -y --allow-downgrades "${debs[@]}" || fail "Installation fehlgeschlagen (siehe $LOG)"
     ok "Installiert: $*"
