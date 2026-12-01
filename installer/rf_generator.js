@@ -326,7 +326,7 @@ pid_kp: 38.710
 pid_ki: 2.412
 pid_kd: 155.323
 max_extrude_cross_section: 50.0
-max_extrude_only_distance: 50.0
+max_extrude_only_distance: 80.0
 
 
 [drv8711 ${name}]

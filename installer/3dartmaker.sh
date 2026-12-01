@@ -1195,6 +1195,67 @@ upgrade_output_macro() {
     done
 }
 
+# ---------------------------------------------------------------- Extrudieren ohne Bewegung
+# Ab 1.7.19: max_extrude_only_distance mindestens 80 mm in jedem [extruder*]. Mit 50 mm brach
+# z. B. das Entladen mit "Extrude only move too long (55.000mm vs 50.000mm)" ab.
+EXTRUDE_MIN=80
+extrude_patch() {   # printer.cfg [Zieldatei] -> 0 = muss geaendert werden
+    python3 - "$1" "${2:-}" "$EXTRUDE_MIN" <<'PY'
+import re, sys
+src, out, want = sys.argv[1], sys.argv[2], float(sys.argv[3])
+try:
+    with open(src, encoding="utf-8", newline="") as f:
+        text = f.read()
+except (OSError, UnicodeDecodeError):
+    sys.exit(1)
+head, sep, tail = text.partition("\n#*# <")
+pat = r"(?ms)(^\[extruder[0-9]*\][ \t]*\r?$(?:(?!^\[).)*?^max_extrude_only_distance[ \t]*[:=][ \t]*)([0-9.]+)"
+hits = [m for m in re.finditer(pat, head) if float(m.group(2)) < want]
+if not hits:
+    sys.exit(1)
+if out:
+    for m in reversed(hits):
+        head = head[:m.start(2)] + "%g.0" % want + head[m.end(2):]
+    with open(out, "w", encoding="utf-8", newline="") as f:
+        f.write(head + sep + tail)
+sys.exit(0)
+PY
+}
+
+upgrade_extrude() {
+    local d todo=()
+    for d in "$KHOME/printer_data" "$KHOME"/printer_*_data; do
+        [ -f "$d/config/printer.cfg" ] && extrude_patch "$d/config/printer.cfg" && todo+=("$d")
+    done
+    [ ${#todo[@]} -gt 0 ] || return 0
+    head1 "Extrudieren ohne Bewegung"
+    local list=""; for d in "${todo[@]}"; do list+="  ~/${d##*/}\n"; done
+    ui_yesno "Extruder" "max_extrude_only_distance auf $EXTRUDE_MIN mm setzen? Mit dem alten Wert bricht z. B. das Entladen mit \"Extrude only move too long\" ab.\n\n$list\nVorher wird die Config gesichert, danach startet Klipper neu." || return 0
+    local name c svc port before
+    for d in "${todo[@]}"; do
+        name=${d##*/}; c="$d/config"; port=$(moonraker_port "$d")
+        if printer_busy "$port"; then warn "~/$name: Es läuft ein Druck, übersprungen. Bitte später noch einmal."; continue; fi
+        svc=$(klipper_service_for "$d") || { warn "~/$name: Klipper-Dienst nicht gefunden, übersprungen"; continue; }
+        if [ "$PROBE" = 1 ]; then say "  [Probe] ~/$name: max_extrude_only_distance $EXTRUDE_MIN, $svc neu starten"; continue; fi
+        need_sudo
+        urun mkdir -p "$KHOME/3dartmaker-backup"
+        urun tar czf "$KHOME/3dartmaker-backup/config-$name-extrude-$STAMP.tar.gz" -C "$d" config \
+            || { warn "~/$name: Sicherung fehlgeschlagen, nichts geändert"; continue; }
+        cp "$c/printer.cfg" "$WORK/extrude.alt" || continue
+        extrude_patch "$c/printer.cfg" "$WORK/extrude.neu" || { warn "~/$name: Config konnte nicht angepasst werden, nichts geändert"; continue; }
+        chmod a+x "$WORK"; chmod a+r "$WORK/extrude.alt" "$WORK/extrude.neu"
+        before=$(klipper_state "$port")
+        urun cp -f "$WORK/extrude.neu" "$c/printer.cfg"
+        run sudo systemctl restart "$svc"
+        if klipper_wait "$port"; then ok "~/$name: max_extrude_only_distance $EXTRUDE_MIN, $svc neu gestartet"
+        elif [ "$before" = ready ]; then
+            urun cp -f "$WORK/extrude.alt" "$c/printer.cfg"
+            run sudo systemctl restart "$svc"
+            warn "~/$name: Klipper wurde nicht bereit, die alte printer.cfg ist wieder eingespielt"
+        else warn "~/$name: geändert. Klipper war schon vorher nicht bereit, bitte in Mainsail prüfen."; fi
+    done
+}
+
 # ---------------------------------------------------------------- Z-Geschwindigkeit (ATmega2560)
 # Ab 1.7.11: max_z_velocity hoechstens 20 mm/s. Die Z-Achse hat 2560 Schritte/mm,
 # schneller schafft der ATmega2560 nicht (MCU-Shutdown "Rescheduled timer in the past",
@@ -1619,6 +1680,7 @@ do_upgrade() {
     upgrade_zmax
     upgrade_output_macro
     upgrade_zvel
+    upgrade_extrude
     upgrade_m600
     upgrade_zjog
     upgrade_klon
@@ -1655,7 +1717,7 @@ do_install() {
     apply_config
     restart_klipper
     # Behaltene Config: den Z-Max-Endstop dazu eintragen (RF2000 / RF2000 v2)
-    [ "$CONFIG_CHOICE" = keep ] && { upgrade_zmax; upgrade_output_macro; upgrade_zvel; upgrade_m600; upgrade_zjog; upgrade_klon; upgrade_scroll; }
+    [ "$CONFIG_CHOICE" = keep ] && { upgrade_zmax; upgrade_output_macro; upgrade_zvel; upgrade_extrude; upgrade_m600; upgrade_zjog; upgrade_klon; upgrade_scroll; }
     upgrade_hotend
     install_theme
     install_commands
