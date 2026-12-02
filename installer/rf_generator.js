@@ -208,11 +208,12 @@ function marlinBlock(s) {
   const g = s.guard;
   return [
     '// ==== BEGIN RF CONFIG CREATOR ====',
-    '// Renkforce Configurator (Marlin): ' + s.model + ', ' + (s.dual ? 'Dual' : s.dualcar ? 'Single (Dual-Schlitten)' : 'Single') + ' Extruder, Filament ' + s.fil + ' mm',
+    '// Renkforce Configurator (Marlin): ' + s.model + ', ' + (s.dual ? 'Dual' : s.dualcar ? 'Single (Dual-Schlitten)' : 'Single') + ' Extruder, Filament ' + filText(s),
     d(true, 'RF_MODEL', MMODEL[s.mkey] || 'RF_MODEL_RF2000'),
     d(s.dual, 'RF_DUAL_EXTRUDER', ''),
     d(s.dualcar, 'RF_DUAL_CARRIAGE', '', 'dual carriage, only one hotend (left, T0)'),
     d(true, 'RF_FILAMENT_DIA', s.fil, 'mm'),
+    ...(s.dual && s.fil1 !== s.fil ? [d(true, 'RF_FILAMENT_DIA_T1', s.fil1, 'mm, right hotend (T1), clone printing warns')] : []),
     d(true, 'RF_HOTEND', 'RF_HOTEND_' + (s.hotend || 'v2').toUpperCase(), 'V1, V2 (stock), V3 or E3D at first start (menu / M3930 at runtime)'),
     d(true, 'RF_X_MAX', I(s.xmax), 'mm, X travel (RF Repetier X_MAX_LENGTH_PRINT)'),
     d(true, 'RF_Y_MAX', I(s.ymax), 'mm, Y travel (RF Repetier Y_MAX_LENGTH)'),
