@@ -1808,17 +1808,54 @@ upgrade_klon() {
     done
 }
 
-# Ab 1.7.28: Z-Tasten nie unter den Z-Schalter, und eine Z-Verstellung im Druck kann nach dem Druck
-# als Z-Offset gespeichert werden (z_tasten.cfg: _Z_OFS, PRINT_START/PRINT_END umbenannt).
-# Die eigenen Werte in z_tasten.cfg bleiben: nur die Grenze wird geaendert und der neue Teil angehaengt.
-zofs_needed() {   # Datenordner -> 0 = z_tasten.cfg neue Art, ohne _Z_OFS, PRINT_START/PRINT_END vorhanden
-    local c="$1/config"
+# Ab 1.7.29: Z-Tasten nie unter den Z-Schalter, und eine Z-Verstellung im Druck kann nach dem Druck
+# als Z-Offset gespeichert werden. z_tasten.cfg bekommt den Teil _Z_OFS (eigene Werte bleiben, nur die
+# untere Grenze wird geaendert), die Datei mit PRINT_START/PRINT_END drei Aufrufe (_Z_OFS_BEGIN,
+# _Z_OFS_START, _Z_OFS_END), rf_display.cfg den Menuepunkt. (1.7.28 hatte PRINT_START in der z_tasten.cfg
+# umbenannt, das geht in Klipper nicht: gleichnamige Abschnitte werden zusammengelegt.)
+zofs_macros_file() {   # Datenordner -> Datei mit [gcode_macro PRINT_START] und PRINT_END (genau eine)
+    local f files=()
+    for f in "$1"/config/*.cfg; do
+        grep -qs '^\[gcode_macro PRINT_START\]' "$f" && grep -qs '^\[gcode_macro PRINT_END\]' "$f" && files+=("$f")
+    done
+    [ ${#files[@]} -eq 1 ] && echo "${files[0]}"
+}
+zofs_needed() {   # Datenordner -> 0 = z_tasten.cfg neue Art, Z-Offset fehlt noch
+    local c="$1/config" m
     [ -f "$c/z_tasten.cfg" ] || return 1
     grep -qs '_Z_JOG_START' "$c/z_tasten.cfg" || return 1
-    grep -qs '_Z_OFS' "$c/z_tasten.cfg" && return 1
-    grep -qs '^\[gcode_macro PRINT_START\]' "$c"/*.cfg || return 1
-    grep -qs '^\[gcode_macro PRINT_END\]' "$c"/*.cfg || return 1
+    m=$(zofs_macros_file "$1") || return 1
+    [ -n "$m" ] || return 1
+    grep -qs '_Z_OFS_END\]' "$c/z_tasten.cfg" && grep -qs '_Z_OFS_BEGIN' "$m" && return 1
     return 0
+}
+zofs_patch_macros() {   # EIN AUS -> 0 = geaendert, 3 = schon drin, 2 = PRINT_START/PRINT_END nicht gefunden
+    python3 - "$1" "$2" <<'PY'
+import sys
+G = "{% if 'gcode_macro _Z_OFS' in printer %}"
+def patch(lines):
+    out = list(lines)
+    def section(name):
+        try: i = next(k for k, l in enumerate(out) if l.strip() == '[gcode_macro %s]' % name)
+        except StopIteration: return None
+        g = next(k for k in range(i + 1, len(out)) if out[k].strip().startswith('gcode:'))
+        e = next((k for k in range(g + 1, len(out)) if out[k].startswith('[')), len(out))
+        body = [k for k in range(g + 1, e) if out[k].strip() and out[k][:1] in ' \t']
+        if not body: return None
+        ind = out[body[0]][:len(out[body[0]]) - len(out[body[0]].lstrip())]
+        return g, body[-1], ind
+    r = section('PRINT_START'); q = section('PRINT_END')
+    if not r or not q: return None
+    # von hinten einfuegen, damit die Zeilennummern stimmen
+    ins = [(r[0] + 1, r[2] + G + '_Z_OFS_BEGIN{% endif %}'), (r[1] + 1, r[2] + G + '_Z_OFS_START{% endif %}'), (q[0] + 1, q[2] + G + '_Z_OFS_END{% endif %}')]
+    for k, t in sorted(ins, reverse=True): out.insert(k, t + '\n')
+    return out
+src = open(sys.argv[1]).readlines()
+if any('_Z_OFS_BEGIN' in l for l in src): sys.exit(3)
+res = patch(src)
+if res is None: sys.exit(2)
+open(sys.argv[2], 'w').writelines(res)
+PY
 }
 
 upgrade_zofs() {
@@ -1828,46 +1865,55 @@ upgrade_zofs() {
     done
     [ ${#todo[@]} -gt 0 ] || return 0
     head1 "Z-Tasten und Z-Offset aus dem Druck"
-    ui_yesno "Z-Tasten" "Z-Tasten und Z-Offset erneuern?\n\n- Die Z-Tasten fahren nicht mehr unter den Z-Schalter.\n- Verstellst du Z während des Drucks (Tasten, Mainsail oder Display), fragt Mainsail nach dem Druck, ob das als Z-Offset für die nächsten Drucke gespeichert wird. Am Display geht das unter Konfiguration → Z Kalibrierung.\n\n$list\nDeine Werte in der z_tasten.cfg bleiben. Vorher wird die Config gesichert, danach startet Klipper neu." || return 0
+    ui_yesno "Z-Tasten" "Z-Tasten und Z-Offset erneuern?\n\n- Die Z-Tasten fahren nicht mehr unter den Z-Schalter.\n- Verstellst du Z während des Drucks (Tasten, Mainsail oder Display), fragt Mainsail nach dem Druck, ob das als Z-Offset für die nächsten Drucke gespeichert wird. Am Display geht das unter Konfiguration → Z Kalibrierung.\n\n$list\nDeine Werte bleiben. In PRINT_START und PRINT_END kommen drei Aufrufe dazu. Vorher wird die Config gesichert, danach startet Klipper neu." || return 0
     prepare_generator
     gen static z_tasten "$WORK/zt.static" >/dev/null 2>>"$LOG" || { warn "z_tasten.cfg konnte nicht erzeugt werden"; return 0; }
     sed -n '/^# ---------------- Z-Offset aus dem Druck speichern/,$p' "$WORK/zt.static" > "$WORK/zt.block"
-    [ -s "$WORK/zt.block" ] || { warn "Z-Offset-Teil nicht gefunden, nichts geändert"; return 0; }
-    local name c svc port before disp
+    grep -q '_Z_OFS_END\]' "$WORK/zt.block" || { warn "Z-Offset-Teil nicht gefunden, nichts geändert"; return 0; }
+    local name c svc port before disp m rc
     for d in "${todo[@]}"; do
-        name=${d##*/}; c="$d/config"; port=$(moonraker_port "$d")
+        name=${d##*/}; c="$d/config"; port=$(moonraker_port "$d"); m=$(zofs_macros_file "$d")
         if printer_busy "$port"; then warn "~/$name: Es läuft ein Druck, übersprungen. Bitte später noch einmal."; continue; fi
         svc=$(klipper_service_for "$d") || { warn "~/$name: Klipper-Dienst nicht gefunden, übersprungen"; continue; }
-        if [ "$PROBE" = 1 ]; then say "  [Probe] ~/$name: Z-Tasten und Z-Offset erneuern, $svc neu starten"; continue; fi
+        if [ "$PROBE" = 1 ]; then say "  [Probe] ~/$name: Z-Tasten und Z-Offset erneuern (${m##*/}), $svc neu starten"; continue; fi
         need_sudo
         urun mkdir -p "$KHOME/3dartmaker-backup"
         urun tar czf "$KHOME/3dartmaker-backup/config-$name-zofs-$STAMP.tar.gz" -C "$d" config \
             || { warn "~/$name: Sicherung fehlgeschlagen, nichts geändert"; continue; }
+        # z_tasten.cfg: alten Z-Offset-Teil von 1.7.28 weg (falls da), Grenze, neuer Teil
         cp "$c/z_tasten.cfg" "$WORK/zo.alt" || continue
-        sed 's/^\([[:space:]]*\){% set low = printer.toolhead.axis_minimum.z %}[[:space:]]*$/\1{% set low = [printer.toolhead.axis_minimum.z, printer.configfile.settings.stepper_z.position_endstop|float]|max %}/' "$WORK/zo.alt" > "$WORK/zo.neu"
+        sed '/^# ---------------- Z-Offset aus dem Druck speichern/,$d' "$WORK/zo.alt" \
+            | sed 's/^\([[:space:]]*\){% set low = printer.toolhead.axis_minimum.z %}[[:space:]]*$/\1{% set low = [printer.toolhead.axis_minimum.z, printer.configfile.settings.stepper_z.position_endstop|float]|max %}/' > "$WORK/zo.neu"
         { echo; cat "$WORK/zt.block"; } >> "$WORK/zo.neu"
+        # PRINT_START / PRINT_END: drei Aufrufe
+        cp "$m" "$WORK/zm.alt" || continue
+        rc=0; zofs_patch_macros "$WORK/zm.alt" "$WORK/zm.neu" || rc=$?
+        if [ "$rc" = 3 ]; then cp "$WORK/zm.alt" "$WORK/zm.neu"
+        elif [ "$rc" != 0 ]; then warn "~/$name: PRINT_START/PRINT_END in ${m##*/} nicht erkannt, nichts geändert"; continue; fi
         disp=0
         if [ -f "$c/rf_display.cfg" ] && ! grep -qs 'rf conf z offsetsave' "$c/rf_display.cfg" && grep -qs '^\[menu rf conf z\]' "$c/rf_display.cfg"; then
             cp "$c/rf_display.cfg" "$WORK/zd.alt"
-            { cat "$WORK/zd.alt"; printf '\n# Nach dem Druck: Z-Verstellung aus dem Druck als Z-Offset speichern (z_tasten.cfg ab 1.7.28)\n[menu rf conf z offsetsave]\ntype: command\n'
+            { cat "$WORK/zd.alt"; printf '\n# Nach dem Druck: Z-Verstellung aus dem Druck als Z-Offset speichern (z_tasten.cfg ab 1.7.29)\n[menu rf conf z offsetsave]\ntype: command\n'
               printf '%s\n' "enable: {'gcode_macro _Z_OFS' in printer and printer[\"gcode_macro _Z_OFS\"].pending|float != 0}" \
                 "name: {\"Z %+.3f speichern\" % (printer[\"gcode_macro _Z_OFS\"].pending|float if 'gcode_macro _Z_OFS' in printer else 0)}" \
                 'gcode: Z_OFFSET_SPEICHERN'; } > "$WORK/zd.neu"
             disp=1
         fi
-        chmod a+x "$WORK"; chmod a+r "$WORK"/zo.* "$WORK"/zd.* 2>/dev/null
+        chmod a+x "$WORK"; chmod a+r "$WORK"/zo.* "$WORK"/zm.* "$WORK"/zd.* 2>/dev/null
         before=$(klipper_state "$port")
         urun cp -f "$WORK/zo.neu" "$c/z_tasten.cfg"
+        urun cp -f "$WORK/zm.neu" "$m"
         [ "$disp" = 1 ] && urun cp -f "$WORK/zd.neu" "$c/rf_display.cfg"
         run sudo systemctl restart "$svc"
         if klipper_wait "$port"; then ok "~/$name: Z-Tasten und Z-Offset erneuert, $svc neu gestartet"
         elif [ "$before" = ready ]; then
             urun cp -f "$WORK/zo.alt" "$c/z_tasten.cfg"
+            urun cp -f "$WORK/zm.alt" "$m"
             [ "$disp" = 1 ] && urun cp -f "$WORK/zd.alt" "$c/rf_display.cfg"
             run sudo systemctl restart "$svc"
             warn "~/$name: Klipper wurde nicht bereit, die alte Config ist wieder eingespielt"
         else warn "~/$name: geändert. Klipper war schon vorher nicht bereit, bitte in Mainsail prüfen."; fi
-        rm -f "$WORK"/zo.* "$WORK"/zd.*
+        rm -f "$WORK"/zo.* "$WORK"/zm.* "$WORK"/zd.*
     done
 }
 
