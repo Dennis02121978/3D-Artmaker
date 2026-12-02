@@ -10,8 +10,8 @@ Der Installer prüft dein System, stellt dieselben Fragen wie der [Config Creato
 
 ```bash
 cd ~
-wget -q --show-progress -O 3dartmaker-install.sh https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.24/3dartmaker-install.sh
-echo "856e6a36ce0ce9c8dfce5b6faddf06b86d0ea9e9aba6ca4dcd61295d695707a7  3dartmaker-install.sh" | sha256sum -c
+wget -q --show-progress -O 3dartmaker-install.sh https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.25/3dartmaker-install.sh
+echo "c6a84c5f473cec44e9baba616e509a0cd959320cfdb700ea385fdc5f1a6a54d6  3dartmaker-install.sh" | sha256sum -c
 bash 3dartmaker-install.sh
 ```
 
@@ -74,7 +74,7 @@ Du kannst dir aussuchen, was du haben möchtest. Jedes Paket funktioniert allein
 | **3D-Artmaker Firmware Updater ATmega** | Aktualisiert die Klipper-Firmware deines ATmega-Boards per Knopfdruck in Mainsail. | dein Board einen ATmega2560 mit 16 MHz hat und mit 250000 Baud läuft, zum Beispiel beim RF1000 oder RF2000. |
 | **3D-Artmaker BootScreen** | Zeigt beim Einschalten das 3D-Artmaker-Logo auf dem Display. | du Armbian, KlipperScreen und ein 480x320-Display mit dem Treiber `fb_st7796` hast. |
 | **3D-Artmaker BootScreen Pi** | Zeigt beim Einschalten das 3D-Artmaker-Logo auf dem Display. | du einen Raspberry Pi mit KlipperScreen und einem funktionierenden 480x320-SPI-Display hast, zum Beispiel einem 3,5-Zoll-RPi-LCD. |
-| **System Terminal** | Fügt Mainsail den Menüpunkt **System Terminal** hinzu: ein Terminal im Browser wie per SSH, mit Anmeldung wie per SSH. Mit dem Standard-Zugang (`pi` / `raspberry`, beim MKS `mks` / `makerbase`) bist du ab 1.7.24 ohne Eingabe angemeldet, sonst fragt es nach Benutzer und Passwort. | du ohne PowerShell oder Terminal-Programm Befehle auf dem Drucker eingeben willst. |
+| **System Terminal** | Fügt Mainsail den Menüpunkt **System Terminal** hinzu: ein Terminal im Browser wie per SSH, mit Anmeldung wie per SSH. Mit dem Standard-Zugang (`pi` / `raspberry`, beim MKS `mks` / `makerbase`) bist du ab 1.7.25 ohne Eingabe angemeldet, sonst fragt es nach Benutzer und Passwort. | du ohne PowerShell oder Terminal-Programm Befehle auf dem Drucker eingeben willst. |
 | **Mehrere Drucker (rf-multi)** | Betreibt bis zu 4 Drucker an einem Raspberry Pi, jeden mit eigenem Mainsail und mit Druckerauswahl in KlipperScreen. | du weitere RF-Drucker per USB an denselben Raspberry Pi anschließen willst. |
 
 Für das 2in1-Hotend gibt es außerdem eine fertige [Klipper-Config](#2in1-config-für-klipper) mit den Makros für Werkzeugwechsel, Druckstart und Laden. Sie ist für den RF2000 mit 2in1-Umbau gemacht. Hast du schon eine passende Config, brauchst du sie nicht.
@@ -267,13 +267,13 @@ PRINT_END
 
 ```bash
 cd ~
-wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.24/skipr-filament_1.7.24_all.deb
+wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.25/skipr-filament_1.7.25_all.deb
 ```
 
 **2. Datei prüfen:**
 
 ```bash
-echo "1c3697bca02133c223ca7b621daba8e1bc4b7714b4ffc91de23bcef4ee8eed14  skipr-filament_1.7.24_all.deb" | sha256sum -c
+echo "99530ebde0a533a55d18081e39c1fdc76fc2f1fee199705c78ae295cf43b10fd  skipr-filament_1.7.25_all.deb" | sha256sum -c
 ```
 
 Am Ende der Ausgabe muss `OK` stehen. Steht dort etwas anderes, installiere nicht weiter.
@@ -282,7 +282,7 @@ Am Ende der Ausgabe muss `OK` stehen. Steht dort etwas anderes, installiere nich
 
 ```bash
 sudo apt update
-sudo apt install ./skipr-filament_1.7.24_all.deb
+sudo apt install ./skipr-filament_1.7.25_all.deb
 ```
 
 Wird nach einem Passwort gefragt, gib es noch einmal ein. Kommt eine Frage mit `J/n` oder `Y/n`, drücke `J` oder `Y` und dann Enter.
@@ -302,13 +302,13 @@ Wird nach einem Passwort gefragt, gib es noch einmal ein. Kommt eine Frage mit `
 
 ```bash
 cd ~
-wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.24/skipr-update_1.7.24_all.deb
+wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.25/skipr-update_1.7.25_all.deb
 ```
 
 **2. Datei prüfen:**
 
 ```bash
-echo "138ccb57bda32204447ac2529476ee4870165580a8ee3146a244ea0da4b76404  skipr-update_1.7.24_all.deb" | sha256sum -c
+echo "c1b16e40494a0dfdf5accd939dacdd15ddc7d3160381c579c309f6adbe82682c  skipr-update_1.7.25_all.deb" | sha256sum -c
 ```
 
 Am Ende der Ausgabe muss `OK` stehen. Steht dort etwas anderes, installiere nicht weiter.
@@ -317,7 +317,7 @@ Am Ende der Ausgabe muss `OK` stehen. Steht dort etwas anderes, installiere nich
 
 ```bash
 sudo apt update
-sudo apt install ./skipr-update_1.7.24_all.deb
+sudo apt install ./skipr-update_1.7.25_all.deb
 ```
 
 Wird nach einem Passwort gefragt, gib es noch einmal ein. Kommt eine Frage mit `J/n` oder `Y/n`, drücke `J` oder `Y` und dann Enter. Das kann ein paar Minuten dauern.
@@ -347,13 +347,13 @@ Dieses Paket gehört zu Boards mit **ATmega2560**. Pro Drucker kannst du nur ein
 
 ```bash
 cd ~
-wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.24/rf-update_1.7.24_all.deb
+wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.25/rf-update_1.7.25_all.deb
 ```
 
 **2. Datei prüfen:**
 
 ```bash
-echo "68d9c9921a433a49379f345c3be609eb755a6026aff8d7c0864f8a0240d68d14  rf-update_1.7.24_all.deb" | sha256sum -c
+echo "9dda6ef903b0c348cf98a07b3f6400357cdedce63c77cd0ea5749371a434b5fa  rf-update_1.7.25_all.deb" | sha256sum -c
 ```
 
 Am Ende der Ausgabe muss `OK` stehen. Steht dort etwas anderes, installiere nicht weiter.
@@ -362,7 +362,7 @@ Am Ende der Ausgabe muss `OK` stehen. Steht dort etwas anderes, installiere nich
 
 ```bash
 sudo apt update
-sudo apt install ./rf-update_1.7.24_all.deb
+sudo apt install ./rf-update_1.7.25_all.deb
 ```
 
 Wird nach einem Passwort gefragt, gib es noch einmal ein. Kommt eine Frage mit `J/n` oder `Y/n`, drücke `J` oder `Y` und dann Enter.
@@ -414,13 +414,13 @@ Mit dem Paket **rf-multi** laufen bis zu 4 Drucker an einem Raspberry Pi. Jeder 
 
 ```bash
 cd ~
-wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.24/rf-multi_1.7.24_all.deb
+wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.25/rf-multi_1.7.25_all.deb
 ```
 
 **2. Datei prüfen:**
 
 ```bash
-echo "9afe0cdca7874ec4f5f5cf943551f86a19cba23711d20f6d0a1e5f0eac25a380  rf-multi_1.7.24_all.deb" | sha256sum -c
+echo "7e4b533d960ab05966ebfaf85363e644d820d8aa89e34fe13d490b7c4f33ce74  rf-multi_1.7.25_all.deb" | sha256sum -c
 ```
 
 Am Ende der Ausgabe muss `OK` stehen.
@@ -428,7 +428,7 @@ Am Ende der Ausgabe muss `OK` stehen.
 **3. Installieren:**
 
 ```bash
-sudo apt install ./rf-multi_1.7.24_all.deb
+sudo apt install ./rf-multi_1.7.25_all.deb
 ```
 
 **4. Weiteren Drucker einrichten:**
@@ -469,13 +469,13 @@ Einen Drucker wieder entfernen: `sudo rf-multi remove RF2000`. Der Ordner mit Co
 
 ```bash
 cd ~
-wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.24/skipr-bootlogo_1.7.24_all.deb
+wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.25/skipr-bootlogo_1.7.25_all.deb
 ```
 
 **2. Datei prüfen:**
 
 ```bash
-echo "02aad13a342c697053f3c9457777f1a66350fae061632982c8a5396e3a0847a6  skipr-bootlogo_1.7.24_all.deb" | sha256sum -c
+echo "c9767f186f306fc752299400cdb17ecbc037970b64c45af08e5a3c242971e647  skipr-bootlogo_1.7.25_all.deb" | sha256sum -c
 ```
 
 Am Ende der Ausgabe muss `OK` stehen. Steht dort etwas anderes, installiere nicht weiter.
@@ -484,7 +484,7 @@ Am Ende der Ausgabe muss `OK` stehen. Steht dort etwas anderes, installiere nich
 
 ```bash
 sudo apt update
-sudo apt install ./skipr-bootlogo_1.7.24_all.deb
+sudo apt install ./skipr-bootlogo_1.7.25_all.deb
 ```
 
 Wird nach einem Passwort gefragt, gib es noch einmal ein. Kommt eine Frage mit `J/n` oder `Y/n`, drücke `J` oder `Y` und dann Enter.
@@ -509,13 +509,13 @@ Dieses Paket ist für den Raspberry Pi. Das Display muss schon funktionieren, da
 
 ```bash
 cd ~
-wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.24/rf-bootlogo_1.7.24_all.deb
+wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.25/rf-bootlogo_1.7.25_all.deb
 ```
 
 **2. Datei prüfen:**
 
 ```bash
-echo "d5393cc75edfffe58f13353fc02c24a60c0442494eddcf1ca5a3120c118d84bd  rf-bootlogo_1.7.24_all.deb" | sha256sum -c
+echo "0f55c8c42bb4537b28edfcf92a3ec77b53ed760f92327feba38090f75c81ff7d  rf-bootlogo_1.7.25_all.deb" | sha256sum -c
 ```
 
 Am Ende der Ausgabe muss `OK` stehen. Steht dort etwas anderes, installiere nicht weiter.
@@ -524,7 +524,7 @@ Am Ende der Ausgabe muss `OK` stehen. Steht dort etwas anderes, installiere nich
 
 ```bash
 sudo apt update
-sudo apt install ./rf-bootlogo_1.7.24_all.deb
+sudo apt install ./rf-bootlogo_1.7.25_all.deb
 ```
 
 Wird nach einem Passwort gefragt, gib es noch einmal ein. Kommt eine Frage mit `J/n` oder `Y/n`, drücke `J` oder `Y` und dann Enter. Dein Drucker lädt dabei ImageMagick nach, das dauert einen Moment.
@@ -559,13 +559,13 @@ Dieses Paket fügt Mainsail links den Menüpunkt **System Terminal** hinzu. Dort
 
 ```bash
 cd ~
-wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.24/rf-terminal_1.7.24_all.deb
+wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.25/rf-terminal_1.7.25_all.deb
 ```
 
 **2. Datei prüfen:**
 
 ```bash
-echo "ecca4e8f9bd354603bb8c6a016e0e2a0205e61040b07e76624b61a729029e9b6  rf-terminal_1.7.24_all.deb" | sha256sum -c
+echo "693ea7eb8534e1cd121a4467e9b3fa6976b9058ea882d868ff516d824ec5b965  rf-terminal_1.7.25_all.deb" | sha256sum -c
 ```
 
 Am Ende der Ausgabe muss `OK` stehen. Steht dort etwas anderes, installiere nicht weiter.
@@ -573,7 +573,7 @@ Am Ende der Ausgabe muss `OK` stehen. Steht dort etwas anderes, installiere nich
 **3. Installieren:**
 
 ```bash
-sudo apt install ./rf-terminal_1.7.24_all.deb
+sudo apt install ./rf-terminal_1.7.25_all.deb
 ```
 
 **Geklappt?** Am Ende steht `System-Terminal ist installiert`.
@@ -611,8 +611,8 @@ Die Seiten **Firmware-Update** und **System Terminal** haben dieselben Farben:
 
 ```bash
 cd ~
-wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.24/mainsail-theme.tar.gz
-echo "091c0f8840dd13ed079ac4e21482454e30e243ec06e25bfbb47f5d6d70687729  mainsail-theme.tar.gz" | sha256sum -c
+wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.25/mainsail-theme.tar.gz
+echo "3cea2e318036d19da1fac72724277ea2ac6cd60102a4d8078d0bb1d9b63f172d  mainsail-theme.tar.gz" | sha256sum -c
 tar xzf mainsail-theme.tar.gz -C ~/printer_data/config/
 ```
 
@@ -724,7 +724,7 @@ Bei RF1000, RF2000 und RF2000 v2 mit zwei Hotends drucken beide Hotends gleichze
 
 Die Funktion steht in `klon.cfg`. Sie braucht Klipper aus dem RF-Fork ab 30.11.2026, weil der Schalter keinen echten Pin hat (`pin: virtual`). `3DArtmaker-upgrade` richtet sie bei vorhandenen Dual-Configs ein, wenn du zustimmst (mit Sicherung). Ist Klipper noch älter, sagt es dir, dass du zuerst in Mainsail **Firmware-Update** ausführen sollst.
 
-### Links und rechts verschiedenes Filament (Dual, ab 1.7.24)
+### Links und rechts verschiedenes Filament (Dual, ab 1.7.25)
 
 Beim Dual können die beiden Hotends verschiedenes Filament haben, zum Beispiel links 2,85 mm und rechts 1,75 mm. Installer und Config Creator fragen deshalb beim Dual nach dem Filament **links (T0)** und **rechts (T1)**. Vorgabe für rechts ist derselbe Durchmesser wie links.
 
