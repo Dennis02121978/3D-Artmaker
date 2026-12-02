@@ -1808,6 +1808,69 @@ upgrade_klon() {
     done
 }
 
+# Ab 1.7.28: Z-Tasten nie unter den Z-Schalter, und eine Z-Verstellung im Druck kann nach dem Druck
+# als Z-Offset gespeichert werden (z_tasten.cfg: _Z_OFS, PRINT_START/PRINT_END umbenannt).
+# Die eigenen Werte in z_tasten.cfg bleiben: nur die Grenze wird geaendert und der neue Teil angehaengt.
+zofs_needed() {   # Datenordner -> 0 = z_tasten.cfg neue Art, ohne _Z_OFS, PRINT_START/PRINT_END vorhanden
+    local c="$1/config"
+    [ -f "$c/z_tasten.cfg" ] || return 1
+    grep -qs '_Z_JOG_START' "$c/z_tasten.cfg" || return 1
+    grep -qs '_Z_OFS' "$c/z_tasten.cfg" && return 1
+    grep -qs '^\[gcode_macro PRINT_START\]' "$c"/*.cfg || return 1
+    grep -qs '^\[gcode_macro PRINT_END\]' "$c"/*.cfg || return 1
+    return 0
+}
+
+upgrade_zofs() {
+    local d todo=() list=""
+    for d in "$KHOME/printer_data" "$KHOME"/printer_*_data; do
+        zofs_needed "$d" && { todo+=("$d"); list+="  ~/${d##*/}\n"; }
+    done
+    [ ${#todo[@]} -gt 0 ] || return 0
+    head1 "Z-Tasten und Z-Offset aus dem Druck"
+    ui_yesno "Z-Tasten" "Z-Tasten und Z-Offset erneuern?\n\n- Die Z-Tasten fahren nicht mehr unter den Z-Schalter.\n- Verstellst du Z während des Drucks (Tasten, Mainsail oder Display), fragt Mainsail nach dem Druck, ob das als Z-Offset für die nächsten Drucke gespeichert wird. Am Display geht das unter Konfiguration → Z Kalibrierung.\n\n$list\nDeine Werte in der z_tasten.cfg bleiben. Vorher wird die Config gesichert, danach startet Klipper neu." || return 0
+    prepare_generator
+    gen static z_tasten "$WORK/zt.static" >/dev/null 2>>"$LOG" || { warn "z_tasten.cfg konnte nicht erzeugt werden"; return 0; }
+    sed -n '/^# ---------------- Z-Offset aus dem Druck speichern/,$p' "$WORK/zt.static" > "$WORK/zt.block"
+    [ -s "$WORK/zt.block" ] || { warn "Z-Offset-Teil nicht gefunden, nichts geändert"; return 0; }
+    local name c svc port before disp
+    for d in "${todo[@]}"; do
+        name=${d##*/}; c="$d/config"; port=$(moonraker_port "$d")
+        if printer_busy "$port"; then warn "~/$name: Es läuft ein Druck, übersprungen. Bitte später noch einmal."; continue; fi
+        svc=$(klipper_service_for "$d") || { warn "~/$name: Klipper-Dienst nicht gefunden, übersprungen"; continue; }
+        if [ "$PROBE" = 1 ]; then say "  [Probe] ~/$name: Z-Tasten und Z-Offset erneuern, $svc neu starten"; continue; fi
+        need_sudo
+        urun mkdir -p "$KHOME/3dartmaker-backup"
+        urun tar czf "$KHOME/3dartmaker-backup/config-$name-zofs-$STAMP.tar.gz" -C "$d" config \
+            || { warn "~/$name: Sicherung fehlgeschlagen, nichts geändert"; continue; }
+        cp "$c/z_tasten.cfg" "$WORK/zo.alt" || continue
+        sed 's/^\([[:space:]]*\){% set low = printer.toolhead.axis_minimum.z %}[[:space:]]*$/\1{% set low = [printer.toolhead.axis_minimum.z, printer.configfile.settings.stepper_z.position_endstop|float]|max %}/' "$WORK/zo.alt" > "$WORK/zo.neu"
+        { echo; cat "$WORK/zt.block"; } >> "$WORK/zo.neu"
+        disp=0
+        if [ -f "$c/rf_display.cfg" ] && ! grep -qs 'rf conf z offsetsave' "$c/rf_display.cfg" && grep -qs '^\[menu rf conf z\]' "$c/rf_display.cfg"; then
+            cp "$c/rf_display.cfg" "$WORK/zd.alt"
+            { cat "$WORK/zd.alt"; printf '\n# Nach dem Druck: Z-Verstellung aus dem Druck als Z-Offset speichern (z_tasten.cfg ab 1.7.28)\n[menu rf conf z offsetsave]\ntype: command\n'
+              printf '%s\n' "enable: {'gcode_macro _Z_OFS' in printer and printer[\"gcode_macro _Z_OFS\"].pending|float != 0}" \
+                "name: {\"Z %+.3f speichern\" % (printer[\"gcode_macro _Z_OFS\"].pending|float if 'gcode_macro _Z_OFS' in printer else 0)}" \
+                'gcode: Z_OFFSET_SPEICHERN'; } > "$WORK/zd.neu"
+            disp=1
+        fi
+        chmod a+x "$WORK"; chmod a+r "$WORK"/zo.* "$WORK"/zd.* 2>/dev/null
+        before=$(klipper_state "$port")
+        urun cp -f "$WORK/zo.neu" "$c/z_tasten.cfg"
+        [ "$disp" = 1 ] && urun cp -f "$WORK/zd.neu" "$c/rf_display.cfg"
+        run sudo systemctl restart "$svc"
+        if klipper_wait "$port"; then ok "~/$name: Z-Tasten und Z-Offset erneuert, $svc neu gestartet"
+        elif [ "$before" = ready ]; then
+            urun cp -f "$WORK/zo.alt" "$c/z_tasten.cfg"
+            [ "$disp" = 1 ] && urun cp -f "$WORK/zd.alt" "$c/rf_display.cfg"
+            run sudo systemctl restart "$svc"
+            warn "~/$name: Klipper wurde nicht bereit, die alte Config ist wieder eingespielt"
+        else warn "~/$name: geändert. Klipper war schon vorher nicht bereit, bitte in Mainsail prüfen."; fi
+        rm -f "$WORK"/zo.* "$WORK"/zd.*
+    done
+}
+
 # Ab 1.7.27: Klon-Druck nur mit gleichem Filament und gleicher Duese links und rechts.
 # Alte klon.cfg (ohne _KLON_SPERRE) erneuern, der eingestellte Mindestabstand (variable_gap) bleibt.
 # Sind Filament oder Duese verschieden, kommt der Klon-Druck ganz heraus ([include klon.cfg] und klon.cfg).
@@ -1950,6 +2013,7 @@ do_upgrade() {
     upgrade_zjog
     upgrade_klon
     upgrade_klonsperre
+    upgrade_zofs
     upgrade_scroll
     upgrade_hotend
 
@@ -1987,7 +2051,7 @@ do_install() {
     apply_config
     restart_klipper
     # Behaltene Config: den Z-Max-Endstop dazu eintragen (RF2000 / RF2000 v2)
-    [ "$CONFIG_CHOICE" = keep ] && { upgrade_zmax; upgrade_output_macro; upgrade_zvel; upgrade_extrude; upgrade_m600; upgrade_zjog; upgrade_klon; upgrade_klonsperre; upgrade_scroll; }
+    [ "$CONFIG_CHOICE" = keep ] && { upgrade_zmax; upgrade_output_macro; upgrade_zvel; upgrade_extrude; upgrade_m600; upgrade_zjog; upgrade_klon; upgrade_klonsperre; upgrade_zofs; upgrade_scroll; }
     upgrade_hotend
     install_theme
     install_commands
