@@ -109,17 +109,6 @@ box() {
     printf '  %s╰%s╯%s\n' "$A2" "$(repeat ─ $((w + 4)))" "$N"
 }
 
-# Logo als Textgrafik (installer/make_logo.py). Im Release haengt es hinten am Skript (build_release.sh).
-color_mode() {
-    case "${COLORTERM:-}" in truecolor|24bit) echo tc; return ;; esac
-    in_web_terminal && { echo tc; return; }
-    echo 256
-}
-logo_art() {   # tc|256
-    local f; f="$(dirname "$(readlink -f "$0")")/logo_$1.ans"
-    if [ -f "$f" ]; then cat "$f"; return; fi
-    sed -n "/^# __RF_LOGO_$1__\$/,/^__RF_LOGO_$1_END__\$/p" "$0" 2>/dev/null | sed '1,2d;$d'
-}
 center() {   # Text (fuer die Laenge) und Ausgabe, mittig im ganzen Fenster
     local w; w=$(tput cols 2>/dev/null || echo 80); [[ "$w" =~ ^[0-9]+$ ]] || w=80
     printf '%*s%s\n' $(( (w - ${#1}) / 2 > 0 ? (w - ${#1}) / 2 : 0 )) "" "$2"
@@ -128,17 +117,11 @@ logo_show() {   # Untertitel
     logline "3D-Artmaker Installer $VERSION: $1"
     [ "$FANCY" = 1 ] || { echo "3D-Artmaker Installer $VERSION – $1"; return 0; }
     printf '\e[H\e[2J'
-    local cols art pad; cols=$(tput cols 2>/dev/null || echo 80); [[ "$cols" =~ ^[0-9]+$ ]] || cols=80
-    if [ "$cols" -ge 50 ] && [ "$(tput lines 2>/dev/null || echo 24)" -ge 30 ]; then
-        art=$(logo_art "$(color_mode)")
-        pad=$(( (cols - 46) / 2 )); [ "$pad" -lt 0 ] && pad=0
-        [ -n "$art" ] && { echo; printf '%b\n' "$art" | sed "s/^/$(printf '%*s' "$pad" '')/"; }
-    fi
     local t="3D-Artmaker Installer  ·  Version $VERSION"
     echo; center "$t" "${B}${A}3D-Artmaker${N}${B} Installer${N}  ${GR}·  Version $VERSION${N}"
     center "$1" "${GR}$1${N}"
 }
-# Kurzer Ladebalken nach dem Logo
+# Kurzer Ladebalken nach der Kopfzeile
 splash_bar() {
     [ "$FANCY" = 1 ] || return 0
     local p cols; cols=$(tput cols 2>/dev/null || echo 80); [[ "$cols" =~ ^[0-9]+$ ]] || cols=80

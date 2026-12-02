@@ -22,11 +22,6 @@ sed "s/^VERSION=\"dev\"/VERSION=\"$VERSION\"/" installer/3dartmaker.sh > dist/3d
 # Config-Generator des Config Creators hinten anhaengen (nach "exit", wird vom Installer ausgelesen)
 [ -f installer/rf_generator.js ] || { echo "installer/rf_generator.js fehlt (RenkforceConfigCreator/sync_files.py)"; exit 1; }
 { echo; echo '# __RF_GENERATOR__'; echo ": <<'__RF_GENERATOR_END__'"; cat installer/rf_generator.js; echo '__RF_GENERATOR_END__'; } >> dist/3dartmaker-install.sh
-# Logo als Textgrafik (installer/make_logo.py), fuer den Startbildschirm im Terminal
-for m in tc 256; do
-    [ -s "installer/logo_$m.ans" ] || { echo "installer/logo_$m.ans fehlt (installer/make_logo.py)"; exit 1; }
-    { echo; echo "# __RF_LOGO_${m}__"; echo ": <<'__RF_LOGO_${m}_END__'"; cat "installer/logo_$m.ans"; echo "__RF_LOGO_${m}_END__"; } >> dist/3dartmaker-install.sh
-done
 bash -n dist/3dartmaker-install.sh
 chmod 755 dist/3dartmaker-install.sh
 grep -q "^VERSION=\"$VERSION\"" dist/3dartmaker-install.sh
