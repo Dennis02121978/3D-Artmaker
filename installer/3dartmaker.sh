@@ -1917,6 +1917,70 @@ upgrade_zofs() {
     done
 }
 
+# Heissmessung (HOT_Z_PROBE): die 2. Messung liegt 5 mm neben der ersten statt 2 mm, Richtung zufaellig.
+# Nur der bekannte Block wird geaendert, eigene Werte (MIN, MAX, Wartezeit) bleiben.
+hotz_file() {   # Datenordner -> Datei mit dem alten HOT_Z_PROBE-Block (genau eine)
+    local f files=()
+    for f in "$1"/config/*.cfg; do
+        grep -qsF '_HOT_Z_PROBE_STEP3 X={params.X|float + 2.0} Y={params.Y}' "$f" \
+            && grep -qs '^    _HOT_Z_PROBE_STEP2 X={px} Y={py}[[:space:]]*$' "$f" && files+=("$f")
+    done
+    [ ${#files[@]} -eq 1 ] && echo "${files[0]}"
+}
+hotz_patch() {   # EIN AUS -> 0 = geaendert, sonst nicht erkannt
+    python3 - "$1" "$2" <<'PY'
+import sys
+s = open(sys.argv[1], encoding='utf-8').read()
+A = '    _HOT_Z_PROBE_STEP2 X={px} Y={py}'
+B = '_HOT_Z_PROBE_STEP3 X={params.X|float + 2.0} Y={params.Y}'
+if s.count(A) != 1 or s.count(B) != 1 or '{% set ct = printer.system_stats.cputime * 1000 %}' not in s: sys.exit(2)
+s = s.replace(A, """    # 2. Punkt: 5 mm daneben, Richtung zufaellig zwischen +X und +Y (Viertelkreis)
+    {% set q = ((ct * 31.337)|int % 1000) / 1000.0 %}
+    {% set x2 = px + 5.0 * (1 - q * q) / (1 + q * q) %}
+    {% set y2 = py + 10.0 * q / (1 + q * q) %}
+    _HOT_Z_PROBE_STEP2 X={x2} Y={y2}""")
+s = s.replace(B, '_HOT_Z_PROBE_STEP3 X={params.X} Y={params.Y}')
+s = s.replace('2. PROBE 2 mm weiter in X (zaehlt)', '2. PROBE 5 mm daneben (zaehlt)')
+s = s.replace('2. Messung 2 mm weiter in X)', '2. Messung 5 mm daneben)')
+s = s.replace('# 2. Messung: 2 mm weiter in X (frische Stelle)', '# 2. Messung: 5 mm daneben (frische Stelle, zufaellige Richtung)')
+open(sys.argv[2], 'w', encoding='utf-8').write(s)
+PY
+}
+upgrade_hotz() {
+    local d m todo=() list=""
+    for d in "$KHOME/printer_data" "$KHOME"/printer_*_data; do
+        m=$(hotz_file "$d") || continue
+        [ -n "$m" ] && { todo+=("$d"); list+="  ~/${d##*/}\n"; }
+    done
+    [ ${#todo[@]} -gt 0 ] || return 0
+    head1 "Heißmessung vor dem Druck"
+    ui_yesno "Heißmessung" "Heißmessung (HOT_Z_PROBE) erneuern?\n\nDie zweite Messung liegt dann 5 mm neben der ersten (bisher 2 mm), in zufälliger Richtung.\n\n$list\nDeine Werte bleiben. Vorher wird die Config gesichert, danach startet Klipper neu." || return 0
+    local name svc port before
+    for d in "${todo[@]}"; do
+        name=${d##*/}; port=$(moonraker_port "$d"); m=$(hotz_file "$d")
+        if printer_busy "$port"; then warn "~/$name: Es läuft ein Druck, übersprungen. Bitte später noch einmal."; continue; fi
+        svc=$(klipper_service_for "$d") || { warn "~/$name: Klipper-Dienst nicht gefunden, übersprungen"; continue; }
+        if [ "$PROBE" = 1 ]; then say "  [Probe] ~/$name: Heißmessung erneuern (${m##*/}), $svc neu starten"; continue; fi
+        cp "$m" "$WORK/hz.alt" || continue
+        hotz_patch "$WORK/hz.alt" "$WORK/hz.neu" || { warn "~/$name: HOT_Z_PROBE in ${m##*/} nicht erkannt, nichts geändert"; continue; }
+        need_sudo
+        urun mkdir -p "$KHOME/3dartmaker-backup"
+        urun tar czf "$KHOME/3dartmaker-backup/config-$name-hotz-$STAMP.tar.gz" -C "$d" config \
+            || { warn "~/$name: Sicherung fehlgeschlagen, nichts geändert"; continue; }
+        chmod a+x "$WORK"; chmod a+r "$WORK"/hz.*
+        before=$(klipper_state "$port")
+        urun cp -f "$WORK/hz.neu" "$m"
+        run sudo systemctl restart "$svc"
+        if klipper_wait "$port"; then ok "~/$name: Heißmessung erneuert, $svc neu gestartet"
+        elif [ "$before" = ready ]; then
+            urun cp -f "$WORK/hz.alt" "$m"
+            run sudo systemctl restart "$svc"
+            warn "~/$name: Klipper wurde nicht bereit, die alte Config ist wieder eingespielt"
+        else warn "~/$name: geändert. Klipper war schon vorher nicht bereit, bitte in Mainsail prüfen."; fi
+        rm -f "$WORK"/hz.*
+    done
+}
+
 # Ab 1.7.27: Klon-Druck nur mit gleichem Filament und gleicher Duese links und rechts.
 # Alte klon.cfg (ohne _KLON_SPERRE) erneuern, der eingestellte Mindestabstand (variable_gap) bleibt.
 # Sind Filament oder Duese verschieden, kommt der Klon-Druck ganz heraus ([include klon.cfg] und klon.cfg).
@@ -2060,6 +2124,7 @@ do_upgrade() {
     upgrade_klon
     upgrade_klonsperre
     upgrade_zofs
+    upgrade_hotz
     upgrade_scroll
     upgrade_hotend
 
@@ -2097,7 +2162,7 @@ do_install() {
     apply_config
     restart_klipper
     # Behaltene Config: den Z-Max-Endstop dazu eintragen (RF2000 / RF2000 v2)
-    [ "$CONFIG_CHOICE" = keep ] && { upgrade_zmax; upgrade_output_macro; upgrade_zvel; upgrade_extrude; upgrade_m600; upgrade_zjog; upgrade_klon; upgrade_klonsperre; upgrade_zofs; upgrade_scroll; }
+    [ "$CONFIG_CHOICE" = keep ] && { upgrade_zmax; upgrade_output_macro; upgrade_zvel; upgrade_extrude; upgrade_m600; upgrade_zjog; upgrade_klon; upgrade_klonsperre; upgrade_zofs; upgrade_hotz; upgrade_scroll; }
     upgrade_hotend
     install_theme
     install_commands

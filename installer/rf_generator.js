@@ -1386,7 +1386,7 @@ function hotProbeBlock(res) {
 ############################
 #  Z-Offset vor dem Druck (Heissmessung)
 ############################
-# Ablauf: zufaelligen Punkt waehlen, 1. PROBE (reinigt die Duese), 2. PROBE 2 mm weiter in X (zaehlt),
+# Ablauf: zufaelligen Punkt waehlen, 1. PROBE (reinigt die Duese), 2. PROBE 5 mm daneben (zaehlt),
 # Offset = Messwert - Meshhoehe am 2. Punkt. Gilt nur fuer diesen Druck.
 # Voraussetzung: Das Mesh wurde wie in bed_calibrate aufgenommen (Z=0 am Bezugspunkt, Mesh geladen).
 # Liegt der Punkt ausserhalb des Mesh-Bereichs (mesh_min), wird am Rand gerechnet.
@@ -1402,7 +1402,7 @@ gcode:
     {% endif %}
 
 [gcode_macro HOT_Z_PROBE]
-description: Z-Offset heiss messen, 2 Messungen (MIN=30 MAX=50 Zufallspunkt, 2. Messung 2 mm weiter in X)
+description: Z-Offset heiss messen, 2 Messungen (MIN=30 MAX=50 Zufallspunkt, 2. Messung 5 mm daneben)
 gcode:
     _HOT_Z_CHECK
     {% set lo = params.MIN|default(30)|float %}
@@ -1416,16 +1416,20 @@ gcode:
     G1 Z10 F3000
     G1 X{"%.1f" % px} Y{"%.1f" % py} F6000
     G1 Z1 F1200
-    _HOT_Z_PROBE_STEP2 X={px} Y={py}
+    # 2. Punkt: 5 mm daneben, Richtung zufaellig zwischen +X und +Y (Viertelkreis)
+    {% set q = ((ct * 31.337)|int % 1000) / 1000.0 %}
+    {% set x2 = px + 5.0 * (1 - q * q) / (1 + q * q) %}
+    {% set y2 = py + 10.0 * q / (1 + q * q) %}
+    _HOT_Z_PROBE_STEP2 X={x2} Y={y2}
 
 # 1. Messung: reinigt die Duese (Filamentreste werden gegen das Bett gedrueckt), Ergebnis wird nur angezeigt
 [gcode_macro _HOT_Z_PROBE_STEP2]
 gcode:
     _HOT_Z_CHECK
     PROBE
-    _HOT_Z_PROBE_STEP3 X={params.X|float + 2.0} Y={params.Y} Z1={${res}}
+    _HOT_Z_PROBE_STEP3 X={params.X} Y={params.Y} Z1={${res}}
 
-# 2. Messung: 2 mm weiter in X (frische Stelle), diese zaehlt
+# 2. Messung: 5 mm daneben (frische Stelle, zufaellige Richtung), diese zaehlt
 [gcode_macro _HOT_Z_PROBE_STEP3]
 gcode:
     G1 Z5 F3000

@@ -736,6 +736,12 @@ Beim Dual können die beiden Hotends verschiedenes Filament haben, zum Beispiel 
 
 Ältere Configs rechnen die Prime Line weiter mit festen Werten. Für ein anderes Filament rechts trägst du den Durchmesser in `[extruder1]` ein oder erzeugst die Config neu.
 
+### Heißmessung: zweite Messung 5 mm daneben (ab 1.7.30)
+
+Bei der Heißmessung vor dem Druck (`HOT_Z_PROBE`) liegt die zweite Messung 5 mm neben der ersten (bisher 2 mm in X). Der erste Punkt ist wie bisher zufällig (`MIN` bis `MAX`), jetzt auch die Richtung zum zweiten Punkt (zwischen +X und +Y).
+
+`3DArtmaker-upgrade` fragt nach und ändert vorhandene Configs (mit Sicherung, Klipper startet neu). Deine Werte (`MIN`, `MAX`, Wartezeit) bleiben.
+
 ### Z-Tasten nie über die Schalter, Z-Offset aus dem Druck speichern (ab 1.7.29)
 
 - **Grenzen:** Die Z-Tasten fahren nicht mehr unter den Z-Schalter (`position_endstop`, meist Z 0). Bisher kamen kurze Schritte bis `position_min` darunter (Überfahrweg). Nach oben höchstens bis 0,5 mm vor `position_max`.
