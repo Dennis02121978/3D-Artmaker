@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""Anmeldung mit dem Standard-Zugang fuer das System Terminal (aufgerufen von rf-login).
+
+  rf-autosu BENUTZER      Passwort kommt auf stdin (eine Zeile)
+
+Startet "su -l BENUTZER" in einem eigenen Pseudo-Terminal und beantwortet die
+Passwortfrage selbst. su prueft das Passwort wie immer ueber PAM, hier wird nichts
+umgangen: Stimmt es nicht (z. B. weil es geaendert wurde), endet das Programm mit
+Code 3 und ohne Ausgabe, rf-login fragt dann nach Benutzer und Passwort.
+Stimmt es, reicht das Programm Tastatur, Ausgabe und Fenstergroesse durch, bis die
+Sitzung endet (dann Code 0).
+"""
+import fcntl, os, pty, re, select, signal, sys, termios, time, tty
+
+PROMPT = re.compile(rb"(Passwor[dt]|Kennwort|Password)[^\n]*:\s*$", re.I)
+NOLOGIN = 3   # nicht angemeldet (Passwort falsch, keine Passwortfrage, Zeit abgelaufen)
+FAIL = re.compile(rb"(Authentication failure|Authentifizierung|incorrect password|falsches Passwort)", re.I)
+
+
+def winsize(src, dst):
+    try:
+        fcntl.ioctl(dst, termios.TIOCSWINSZ, fcntl.ioctl(src, termios.TIOCGWINSZ, b"\0" * 8))
+    except OSError:
+        pass
+
+
+def read(fd, timeout):
+    r, _, _ = select.select([fd], [], [], timeout)
+    if not r:
+        return b""
+    try:
+        return os.read(fd, 4096) or None
+    except OSError:
+        return None   # Kind beendet
+
+
+def done(pid):
+    try:
+        p, st = os.waitpid(pid, os.WNOHANG)
+    except ChildProcessError:
+        return 1
+    if p == 0:
+        return None
+    return os.waitstatus_to_exitcode(st) if hasattr(os, "waitstatus_to_exitcode") else (st >> 8)
+
+
+def main():
+    if len(sys.argv) != 2 or not re.fullmatch(r"[a-z_][a-z0-9_.-]{0,31}", sys.argv[1]):
+        return 2
+    user = sys.argv[1]
+    password = sys.stdin.readline().rstrip("\n").encode()
+    try:
+        tty_in = os.open("/dev/tty", os.O_RDWR)
+    except OSError:
+        return NOLOGIN
+
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.execvp("su", ["su", "-l", "--", user])
+    winsize(tty_in, fd)
+
+    # 1) Passwortfrage abwarten und beantworten (nichts davon anzeigen)
+    buf, end = b"", time.time() + 10
+    while not PROMPT.search(buf):
+        data = read(fd, max(0.0, end - time.time()))
+        if data is None or time.time() > end:
+            if done(pid) is None:
+                os.kill(pid, signal.SIGKILL)
+                done(pid)
+            return NOLOGIN
+        buf += data
+    # Das Passwort darf nie als Echo zurueckkommen: warten, bis su das Echo abgeschaltet hat,
+    # sonst selbst abschalten (su stellt es danach selbst wieder her)
+    end = time.time() + 1
+    while time.time() < end:
+        try:
+            if not termios.tcgetattr(fd)[3] & termios.ECHO:
+                break
+        except termios.error:
+            break
+        time.sleep(0.02)
+    else:
+        try:
+            a = termios.tcgetattr(fd)
+            a[3] &= ~termios.ECHO
+            termios.tcsetattr(fd, termios.TCSANOW, a)
+        except termios.error:
+            pass
+    os.write(fd, password + b"\n")
+
+    # 2) Ergebnis: su endet bei falschem Passwort (nach der PAM-Wartezeit von etwa 2 s),
+    #    bei richtigem kommt die Ausgabe der Shell
+    buf, end = b"", time.time() + 15
+    while True:
+        data = read(fd, 0.2)
+        if data is None:
+            done(pid)
+            return NOLOGIN
+        buf += data
+        if password:
+            buf = buf.replace(password, b"")   # zur Sicherheit, falls doch ein Echo kam
+        if FAIL.search(buf):
+            while done(pid) is None:
+                if read(fd, 0.5) is None:
+                    break
+            return NOLOGIN
+        if buf.strip(b"\r\n"):
+            break
+        if time.time() > end:
+            os.kill(pid, signal.SIGKILL)
+            done(pid)
+            return NOLOGIN
+
+    # 3) Angemeldet: alles durchreichen
+    old = termios.tcgetattr(tty_in)
+    signal.signal(signal.SIGWINCH, lambda *a: winsize(tty_in, fd))
+    try:
+        tty.setraw(tty_in)
+        os.write(tty_in, buf.lstrip(b"\r\n"))
+        while True:
+            try:
+                r, _, _ = select.select([fd, tty_in], [], [])
+            except InterruptedError:
+                continue
+            if fd in r:
+                try:
+                    data = os.read(fd, 65536)
+                except OSError:
+                    data = b""
+                if not data:
+                    break
+                os.write(tty_in, data)
+            if tty_in in r:
+                data = os.read(tty_in, 65536)
+                if not data:
+                    os.kill(pid, signal.SIGHUP)
+                    break
+                os.write(fd, data)
+    finally:
+        termios.tcsetattr(tty_in, termios.TCSAFLUSH, old)
+    try:
+        os.waitpid(pid, 0)
+    except ChildProcessError:
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

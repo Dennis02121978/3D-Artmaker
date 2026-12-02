@@ -4,33 +4,51 @@
 # ttyd laeuft als "nobody". su ist setuid root und prueft das Passwort ueber PAM,
 # genau wie login. Anders als login trennt su sein Terminal nicht (vhangup), deshalb
 # kommen Groessenaenderungen des Browserfensters weiter beim Programm an.
+#
+# Zuerst wird der Standard-Zugang probiert (Raspberry Pi: pi / raspberry, MKS: mks / makerbase).
+# Klappt er, ist man ohne Eingabe angemeldet. Nur wenn er nicht passt (Passwort geaendert
+# oder Benutzer gibt es nicht), fragt das Terminal nach Benutzer und Passwort.
 host=$(hostname)
-LOGO=/usr/share/rf-terminal/logo.ans
-LOGO_WIDE=/usr/share/rf-terminal/logo_wide.ans
+AUTOSU=/usr/lib/rf-terminal/rf-autosu
+DEFAULTS="pi:raspberry mks:makerbase"
 A=$'\e[38;5;75m'; GR=$'\e[38;5;245m'; B=$'\e[1m'; N=$'\e[0m'
 
-# Begruessung mit Logo, mittig im Fenster (breites Logo bei grossem Browserfenster)
-welcome() {
-    local cols lines logo=$LOGO w=46 pad text=74
-    cols=$(tput cols 2>/dev/null || echo 80); lines=$(tput lines 2>/dev/null || echo 24)
-    printf '\e[H\e[2J'
-    if [ -r "$LOGO_WIDE" ] && [ "$cols" -ge 72 ] && [ "$lines" -ge 36 ]; then logo=$LOGO_WIDE; w=64; fi
-    [ "$cols" -lt "$text" ] && text=$cols
-    pad=$(( (cols - text) / 2 )); [ "$pad" -lt 0 ] && pad=0
-    local sp; sp=$(printf '%*s' "$pad" '')
-    if [ -r "$logo" ] && [ "$cols" -ge 50 ] && [ "$lines" -ge 28 ]; then
-        echo; printf '%b\n' "$(cat "$logo")" | sed "s/^/$(printf '%*s' $(( (cols - w) / 2 )) '')/"
-    fi
-    echo
-    printf '%s  %sSystem Terminal%s  %s·  %s%s\n\n' "$sp" "$B$A" "$N" "$GR" "$host" "$N"
-    printf '%s  Melde dich an wie per SSH: %sBenutzer%s (z. B. pi) und %sPasswort%s.\n' "$sp" "$B" "$N" "$B" "$N"
-    printf '%s  %sBeim Tippen des Passworts siehst du nichts, das ist normal. Abmelden mit exit.%s\n\n' "$sp" "$GR" "$N"
-    PROMPT_PAD=$sp
+head_line() {
+    printf '\e[H\e[2J\n'
+    printf '  %sSystem Terminal%s  %s·  %s%s\n\n' "$B$A" "$N" "$GR" "$host" "$N"
 }
 
-welcome
+ask_hint() {
+    printf '  Melde dich an wie per SSH: %sBenutzer%s (z. B. pi) und %sPasswort%s.\n' "$B" "$N" "$B" "$N"
+    printf '  %sBeim Tippen des Passworts siehst du nichts, das ist normal. Abmelden mit exit.%s\n\n' "$GR" "$N"
+}
+
+# Standard-Zugang probieren: 0 = Sitzung lief (und ist jetzt beendet)
+auto_login() {
+    [ -x "$AUTOSU" ] || return 1
+    local pair user pass
+    for pair in $DEFAULTS; do
+        user=${pair%%:*}; pass=${pair#*:}
+        id -u "$user" >/dev/null 2>&1 || continue
+        printf '  %sAnmeldung als %s …%s\r' "$GR" "$user" "$N"
+        printf '%s\n' "$pass" | "$AUTOSU" "$user"
+        rc=$?
+        # 3 = Passwort passt nicht, dann den naechsten Zugang probieren
+        [ "$rc" -eq 3 ] || return 0
+        printf '\e[2K'
+    done
+    return 1
+}
+
+head_line
+if auto_login; then
+    head_line
+    printf '  %sAbgemeldet.%s Neu anmelden mit Benutzer und Passwort oder die Seite neu laden.\n\n' "$B" "$N"
+else
+    ask_hint
+fi
 while true; do
-    printf '%s  %s▸%s Benutzer: ' "$PROMPT_PAD" "$A" "$N"
+    printf '  %s▸%s Benutzer: ' "$A" "$N"
     IFS= read -r user || exit 0
     [ -n "$user" ] || continue
     if ! [[ "$user" =~ ^[a-z_][a-z0-9_.-]{0,31}$ ]]; then
@@ -41,7 +59,7 @@ while true; do
         echo "  root ist hier gesperrt. Melde dich als normaler Benutzer an und nutze sudo."
         continue
     fi
-    printf '%s  %s▸%s ' "$PROMPT_PAD" "$A" "$N"
+    printf '  %s▸%s ' "$A" "$N"
     start=$(date +%s)
     su -l -- "$user"
     rc=$?
@@ -50,7 +68,7 @@ while true; do
         sleep 3
         echo "  Anmeldung fehlgeschlagen. Benutzer und Passwort prüfen und noch einmal versuchen."
     else
-        welcome
+        head_line; ask_hint
     fi
     echo
 done

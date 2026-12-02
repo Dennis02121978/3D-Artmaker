@@ -444,7 +444,7 @@ check_system() {
 }
 
 # ---------------------------------------------------------------- Auswahl
-FW="klipper"; BOARD=""; MODEL=""; EXTR=""; FIL=""; PKGS=""; CONFIG_CHOICE=""
+FW="klipper"; BOARD=""; MODEL=""; EXTR=""; FIL=""; FIL1=""; PKGS=""; CONFIG_CHOICE=""
 TARGET_DIR="printer_data"; SERVICE="klipper"; PCOUNT=1; PNUM=1; PNAME=""
 
 choose() {
@@ -468,10 +468,31 @@ choose() {
             dual   "Dual Extruder (zwei Düsen)") ; abort_if "$EXTR"
     fi
     local deff=2.85; [ "$MODEL" = rf2000v2 ] && deff=1.75
-    FIL=$(ui_menu "Schritt 4 von 4: Filament" "Welcher Filamentdurchmesser?" "$deff" \
-        1.75 "1,75 mm" \
-        2.85 "2,85 mm" \
-        3.00 "3,00 mm") ; abort_if "$FIL"
+    if [ "$EXTR" = dual ]; then
+        # Links und rechts kann verschiedenes Filament laufen (z. B. links 2,85 mm, rechts 1,75 mm)
+        FIL=$(ui_menu "Schritt 4 von 4: Filament links" "Welcher Filamentdurchmesser am LINKEN Hotend (T0)?" "$deff" \
+            1.75 "1,75 mm" \
+            2.85 "2,85 mm" \
+            3.00 "3,00 mm") ; abort_if "$FIL"
+        FIL1=$(ui_menu "Schritt 4 von 4: Filament rechts" "Welcher Filamentdurchmesser am RECHTEN Hotend (T1)?" "$FIL" \
+            1.75 "1,75 mm" \
+            2.85 "2,85 mm" \
+            3.00 "3,00 mm") ; abort_if "$FIL1"
+    else
+        FIL=$(ui_menu "Schritt 4 von 4: Filament" "Welcher Filamentdurchmesser?" "$deff" \
+            1.75 "1,75 mm" \
+            2.85 "2,85 mm" \
+            3.00 "3,00 mm") ; abort_if "$FIL"
+        FIL1=$FIL
+    fi
+}
+
+fil_text() {   # "1,75 mm" oder bei Dual mit zwei Durchmessern "links 2,85 mm, rechts 1,75 mm"
+    if [ "$EXTR" = dual ] && [ -n "$FIL1" ] && [ "$FIL1" != "$FIL" ]; then
+        echo "links ${FIL/./,} mm, rechts ${FIL1/./,} mm"
+    else
+        echo "${FIL/./,} mm"
+    fi
 }
 
 choose_packages() {
@@ -525,7 +546,7 @@ summary_text() {
     case "$MODEL" in rf1000) m="RF1000" ;; rf2000) m="RF2000" ;; rf2000v2) m="RF2000 v2" ;; esac
     case "$EXTR" in single) e="Single" ;; dual) e="Dual (zwei Düsen)" ;; 2in1) e="2in1-Hotend" ;; esac
     case "$CONFIG_CHOICE" in gen) c="erzeugen wie im Config Creator" ;; creator) c="ZIP aus dem Config Creator" ;; *) c="behalten, nur Fehlendes ergänzen" ;; esac
-    t="Drucker:   $m, $e, ${FIL/./,} mm\nBoard:     $b\nFirmware:  Klipper\n"
+    t="Drucker:   $m, $e, $(fil_text)\nBoard:     $b\nFirmware:  Klipper\n"
     t+="Pakete:    $(echo ${PKGS:-keine})\nConfig:    $c\n"
     [ "$TARGET_DIR" != printer_data ] && t+="Ordner:    ~/$TARGET_DIR\n"
     [ "$THEME" = 1 ] && t+="Design:    3D-Artmaker Design für Mainsail\n"
@@ -669,7 +690,7 @@ PY
     fi
     fset board "$BOARD"; fset fw klipper; fset pcount "$PCOUNT"; fset pnum "$PNUM"
     [ -n "$PNAME" ] && fset v:pname "$PNAME"
-    fset r:fil "$FIL"
+    fset r:fil "$FIL"; fset r:fil1 "${FIL1:-$FIL}"
     local mname; case "$MODEL" in rf1000) mname="RF1000" ;; rf2000) mname="RF2000" ;; *) mname="RF2000 v2" ;; esac
 
     # Seite Drucker: Masse, LED, Display
@@ -969,7 +990,7 @@ ensure_rf_display() {
     gen defaults "$BOARD" "$EXTR" "$MODEL" > "$FORM" 2>>"$LOG" || { warn "Display-Vorgaben konnten nicht erzeugt werden (siehe $LOG)"; return 0; }
     fset board "$BOARD"; fset fw klipper; fset pcount "$PCOUNT"; fset pnum "$PNUM"
     [ -n "$PNAME" ] && fset v:pname "$PNAME"
-    fset r:fil "$FIL"; fset c:rfdisp ja
+    fset r:fil "$FIL"; fset r:fil1 "${FIL1:-$FIL}"; fset c:rfdisp ja
     if [ "$want_led" = 1 ]; then fset c:led ja; else fset c:led nein; fi
     gen generate "$FORM" "$WORK/gen" > "$WORK/gen.list" 2>>"$LOG" || { warn "Display-Config konnte nicht erzeugt werden (siehe $LOG)"; return 0; }
     chmod -R a+rX "$WORK"
@@ -1776,6 +1797,47 @@ upgrade_klon() {
     done
 }
 
+# Ab 1.7.24: klon.cfg rechnet die Menge fuer T1 um, wenn links und rechts verschiedenes
+# Filament laeuft (filament_diameter in [extruder] und [extruder1]). Alte klon.cfg ersetzen,
+# der eingestellte Mindestabstand (variable_gap) bleibt.
+upgrade_klonfil() {
+    local d todo=()
+    for d in "$KHOME/printer_data" "$KHOME"/printer_*_data; do
+        [ -f "$d/config/klon.cfg" ] && ! grep -qs 'SET_EXTRUDER_ROTATION_DISTANCE' "$d/config/klon.cfg" && todo+=("$d")
+    done
+    [ ${#todo[@]} -gt 0 ] || return 0
+    head1 "Klon-Druck mit verschiedenem Filament"
+    local list=""; for d in "${todo[@]}"; do list+="  ~/${d##*/}\n"; done
+    ui_yesno "Klon-Druck" "klon.cfg erneuern? Die neue Version rechnet die Menge für das rechte Hotend (T1) selbst um, wenn links und rechts verschiedenes Filament läuft (z. B. links 2,85 mm, rechts 1,75 mm). Dein Mindestabstand bleibt.\n\n$list\nVorher wird die Config gesichert, danach startet Klipper neu." || return 0
+    prepare_generator
+    gen static klon "$WORK/klon.cfg" >/dev/null 2>>"$LOG" || { warn "klon.cfg konnte nicht erzeugt werden"; return 0; }
+    local name c svc port before gap
+    for d in "${todo[@]}"; do
+        name=${d##*/}; c="$d/config"; port=$(moonraker_port "$d")
+        if printer_busy "$port"; then warn "~/$name: Es läuft ein Druck, übersprungen. Bitte später noch einmal."; continue; fi
+        svc=$(klipper_service_for "$d") || { warn "~/$name: Klipper-Dienst nicht gefunden, übersprungen"; continue; }
+        if [ "$PROBE" = 1 ]; then say "  [Probe] ~/$name: klon.cfg erneuern, $svc neu starten"; continue; fi
+        need_sudo
+        urun mkdir -p "$KHOME/3dartmaker-backup"
+        urun tar czf "$KHOME/3dartmaker-backup/config-$name-klonfil-$STAMP.tar.gz" -C "$d" config \
+            || { warn "~/$name: Sicherung fehlgeschlagen, nichts geändert"; continue; }
+        cp "$c/klon.cfg" "$WORK/klonfil.alt" || continue
+        gap=$(sed -n 's/^variable_gap:[[:space:]]*\([0-9.]*\).*/\1/p' "$WORK/klonfil.alt" | head -1)
+        if [ -n "$gap" ]; then sed "s/^variable_gap:.*/variable_gap: $gap/" "$WORK/klon.cfg" > "$WORK/klonfil.neu"
+        else cp "$WORK/klon.cfg" "$WORK/klonfil.neu"; fi
+        chmod a+x "$WORK"; chmod a+r "$WORK/klonfil.alt" "$WORK/klonfil.neu"
+        before=$(klipper_state "$port")
+        urun cp -f "$WORK/klonfil.neu" "$c/klon.cfg"
+        run sudo systemctl restart "$svc"
+        if klipper_wait "$port"; then ok "~/$name: klon.cfg erneuert, $svc neu gestartet"
+        elif [ "$before" = ready ]; then
+            urun cp -f "$WORK/klonfil.alt" "$c/klon.cfg"
+            run sudo systemctl restart "$svc"
+            warn "~/$name: Klipper wurde nicht bereit, die alte klon.cfg ist wieder eingespielt"
+        else warn "~/$name: geändert. Klipper war schon vorher nicht bereit, bitte in Mainsail prüfen."; fi
+    done
+}
+
 # ---------------------------------------------------------------- Befehle anlegen
 COMMANDS="3DArtmaker-upgrade 3DArtmaker-install 3dartmaker-upgrade"
 commands_ok() {   # 0 = Skript und alle Befehle vorhanden
@@ -1794,7 +1856,7 @@ link_commands() {   # dieses Skript nach $LIBDIR, Befehle in /usr/local/bin dara
 install_commands() {
     head1 "Befehl 3DArtmaker-upgrade anlegen"
     link_commands
-    state_set firmware "$FW"; state_set board "$BOARD"; state_set model "$MODEL"; state_set extruder "$EXTR"; state_set filament "$FIL"
+    state_set firmware "$FW"; state_set board "$BOARD"; state_set model "$MODEL"; state_set extruder "$EXTR"; state_set filament "$FIL"; state_set filament1 "${FIL1:-$FIL}"
     ok "Befehle: 3DArtmaker-upgrade und 3DArtmaker-install"
 }
 
@@ -1855,6 +1917,7 @@ do_upgrade() {
     upgrade_m600
     upgrade_zjog
     upgrade_klon
+    upgrade_klonfil
     upgrade_scroll
     upgrade_hotend
 
@@ -1892,7 +1955,7 @@ do_install() {
     apply_config
     restart_klipper
     # Behaltene Config: den Z-Max-Endstop dazu eintragen (RF2000 / RF2000 v2)
-    [ "$CONFIG_CHOICE" = keep ] && { upgrade_zmax; upgrade_output_macro; upgrade_zvel; upgrade_extrude; upgrade_m600; upgrade_zjog; upgrade_klon; upgrade_scroll; }
+    [ "$CONFIG_CHOICE" = keep ] && { upgrade_zmax; upgrade_output_macro; upgrade_zvel; upgrade_extrude; upgrade_m600; upgrade_zjog; upgrade_klon; upgrade_klonfil; upgrade_scroll; }
     upgrade_hotend
     install_theme
     install_commands

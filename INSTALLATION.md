@@ -74,7 +74,7 @@ Du kannst dir aussuchen, was du haben möchtest. Jedes Paket funktioniert allein
 | **3D-Artmaker Firmware Updater ATmega** | Aktualisiert die Klipper-Firmware deines ATmega-Boards per Knopfdruck in Mainsail. | dein Board einen ATmega2560 mit 16 MHz hat und mit 250000 Baud läuft, zum Beispiel beim RF1000 oder RF2000. |
 | **3D-Artmaker BootScreen** | Zeigt beim Einschalten das 3D-Artmaker-Logo auf dem Display. | du Armbian, KlipperScreen und ein 480x320-Display mit dem Treiber `fb_st7796` hast. |
 | **3D-Artmaker BootScreen Pi** | Zeigt beim Einschalten das 3D-Artmaker-Logo auf dem Display. | du einen Raspberry Pi mit KlipperScreen und einem funktionierenden 480x320-SPI-Display hast, zum Beispiel einem 3,5-Zoll-RPi-LCD. |
-| **System Terminal** | Fügt Mainsail den Menüpunkt **System Terminal** hinzu: ein Terminal im Browser wie per SSH, mit Anmeldung über Benutzername und Passwort. | du ohne PowerShell oder Terminal-Programm Befehle auf dem Drucker eingeben willst. |
+| **System Terminal** | Fügt Mainsail den Menüpunkt **System Terminal** hinzu: ein Terminal im Browser wie per SSH, mit Anmeldung wie per SSH. Mit dem Standard-Zugang (`pi` / `raspberry`, beim MKS `mks` / `makerbase`) bist du ab 1.7.24 ohne Eingabe angemeldet, sonst fragt es nach Benutzer und Passwort. | du ohne PowerShell oder Terminal-Programm Befehle auf dem Drucker eingeben willst. |
 | **Mehrere Drucker (rf-multi)** | Betreibt bis zu 4 Drucker an einem Raspberry Pi, jeden mit eigenem Mainsail und mit Druckerauswahl in KlipperScreen. | du weitere RF-Drucker per USB an denselben Raspberry Pi anschließen willst. |
 
 Für das 2in1-Hotend gibt es außerdem eine fertige [Klipper-Config](#2in1-config-für-klipper) mit den Makros für Werkzeugwechsel, Druckstart und Laden. Sie ist für den RF2000 mit 2in1-Umbau gemacht. Hast du schon eine passende Config, brauchst du sie nicht.
@@ -723,6 +723,17 @@ Bei RF1000, RF2000 und RF2000 v2 mit zwei Hotends drucken beide Hotends gleichze
 - Beide Düsen müssen in Z gleich lang sein, siehe [Hotends ausrichten in Z](#hotends-ausrichten-in-z-jeder-dual-mit-zwei-hotends-ab-1715).
 
 Die Funktion steht in `klon.cfg`. Sie braucht Klipper aus dem RF-Fork ab 30.11.2026, weil der Schalter keinen echten Pin hat (`pin: virtual`). `3DArtmaker-upgrade` richtet sie bei vorhandenen Dual-Configs ein, wenn du zustimmst (mit Sicherung). Ist Klipper noch älter, sagt es dir, dass du zuerst in Mainsail **Firmware-Update** ausführen sollst.
+
+### Links und rechts verschiedenes Filament (Dual, ab 1.7.24)
+
+Beim Dual können die beiden Hotends verschiedenes Filament haben, zum Beispiel links 2,85 mm und rechts 1,75 mm. Installer und Config Creator fragen deshalb beim Dual nach dem Filament **links (T0)** und **rechts (T1)**. Vorgabe für rechts ist derselbe Durchmesser wie links.
+
+- Jeder Extruder bekommt seinen eigenen `filament_diameter` (`[extruder]` und `[extruder1]`).
+- Prime Line in `PRINT_START` und `OFFSET_TEST` lesen den Durchmesser beim Druck aus der Config, passend zur Düse. Änderst du `filament_diameter` später von Hand, stimmen die Mengen trotzdem.
+- **Klon-Druck:** T1 fördert selbst die passende Menge, wenn der Durchmesser anders ist als bei T0. `3DArtmaker-upgrade` erneuert dafür eine vorhandene `klon.cfg` (mit Sicherung, dein Mindestabstand bleibt).
+- **Slicer:** In Orca steht der Durchmesser beim Filament. Wähle für jeden Extruder ein Filamentprofil mit dem passenden Durchmesser.
+
+Ältere Configs rechnen die Prime Line weiter mit festen Werten. Für ein anderes Filament rechts trägst du den Durchmesser in `[extruder1]` ein oder erzeugst die Config neu.
 
 ### Z-Tasten wie Marlin (ab 1.7.16)
 

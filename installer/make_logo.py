@@ -7,11 +7,10 @@ mit printf '%b' ausgegeben:
 
   logo_tc.ans    16 Mio. Farben (System Terminal in Mainsail, Windows Terminal, die meisten SSH-Programme)
   logo_256.ans   256 Farben (aeltere Terminals, z. B. macOS Terminal)
-  logo_wide.ans  16 Mio. Farben, 64 Zeichen breit (Anmeldung im System Terminal, breites Browserfenster)
 
 Nur bei einem neuen Logo noch einmal ausfuehren (braucht Pillow):
     python3 installer/make_logo.py
-Der Installer (build_release.sh haengt beide an) und rf-terminal (Anmeldung) nutzen die Dateien.
+Der Installer nutzt die Dateien (build_release.sh haengt beide an).
 """
 import os
 from PIL import Image
@@ -65,8 +64,7 @@ def render(im, mode):
 
 def main():
     im = load()
-    wide = load(64)
-    for img, mode, name in ((im, "tc", "logo_tc.ans"), (im, "256", "logo_256.ans"), (wide, "tc", "logo_wide.ans")):
+    for img, mode, name in ((im, "tc", "logo_tc.ans"), (im, "256", "logo_256.ans")):
         with open(os.path.join(HERE, name), "w", encoding="utf-8") as f:
             f.write(render(img, mode))
         print("%s: %d x %d Zeichen" % (name, img.width, img.height // 2))
