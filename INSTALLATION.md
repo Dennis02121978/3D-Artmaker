@@ -731,18 +731,18 @@ Beim Dual können die beiden Hotends verschiedenes Filament haben, zum Beispiel 
 - Jeder Extruder bekommt seinen eigenen `filament_diameter` (`[extruder]` und `[extruder1]`).
 - Prime Line in `PRINT_START` und `OFFSET_TEST` lesen den Durchmesser beim Druck aus der Config, passend zur Düse. Änderst du `filament_diameter` später von Hand, stimmen die Mengen trotzdem.
 - **Düse rechts (ab 1.7.27):** Installer und Config Creator fragen beim Dual auch nach der Düse rechts (Vorgabe „wie links“). Jeder Extruder bekommt seinen eigenen `nozzle_diameter`, `OFFSET_TEST` rechnet die Menge je Düse.
-- **Klon-Druck nur mit gleichem Filament und gleicher Düse (ab 1.7.27):** Im Klon-Druck bekommt T1 dieselben Schritte wie T0 und würde sonst falsch viel fördern. Sind Filament oder Düse links und rechts verschieden, gibt es keine `klon.cfg` und keinen Schalter „Klon Druck“. `3DArtmaker-upgrade` nimmt den Klon-Druck bei solchen Configs heraus und erneuert sonst eine alte `klon.cfg` (mit Sicherung, dein Mindestabstand bleibt). Ist `klon.cfg` trotzdem eingebunden, meldet Klipper `Klon-Druck gesperrt` und druckt nur mit T0. Bis 1.7.28 rechnete der Klon-Druck die Menge für ein anderes Filament rechts um.
+- **Klon-Druck nur mit gleichem Filament und gleicher Düse (ab 1.7.27):** Im Klon-Druck bekommt T1 dieselben Schritte wie T0 und würde sonst falsch viel fördern. Sind Filament oder Düse links und rechts verschieden, gibt es keine `klon.cfg` und keinen Schalter „Klon Druck“. `3DArtmaker-upgrade` nimmt den Klon-Druck bei solchen Configs heraus und erneuert sonst eine alte `klon.cfg` (mit Sicherung, dein Mindestabstand bleibt). Ist `klon.cfg` trotzdem eingebunden, meldet Klipper `Klon-Druck gesperrt` und druckt nur mit T0. Bis 1.7.26 rechnete der Klon-Druck die Menge für ein anderes Filament rechts um.
 - **Slicer:** In Orca steht der Durchmesser beim Filament. Wähle für jeden Extruder ein Filamentprofil mit dem passenden Durchmesser.
 
 Ältere Configs rechnen die Prime Line weiter mit festen Werten. Für ein anderes Filament rechts trägst du den Durchmesser in `[extruder1]` ein oder erzeugst die Config neu.
 
-### Z-Tasten nie über die Schalter, Z-Offset aus dem Druck speichern (ab 1.7.28)
+### Z-Tasten nie über die Schalter, Z-Offset aus dem Druck speichern (ab 1.7.29)
 
 - **Grenzen:** Die Z-Tasten fahren nicht mehr unter den Z-Schalter (`position_endstop`, meist Z 0). Bisher kamen kurze Schritte bis `position_min` darunter (Überfahrweg). Nach oben höchstens bis 0,5 mm vor `position_max`.
 - **Z-Offset aus dem Druck:** Verstellst du Z während des Drucks (Z-Tasten, Mainsail oder Display), fragt Mainsail nach dem Druck in einem Fenster, ob das als Z-Offset für die nächsten Drucke gespeichert wird (**Speichern** / **Verwerfen**). Am Display geht das unter **Konfiguration → Z Kalibrierung → Z … speichern**, in der Konsole mit `Z_OFFSET_SPEICHERN`.
 - Der Wert steht in `rf_variables.cfg` (`rf_z_offset`). `PRINT_START` setzt ihn bei jedem Druck nach der Vorbereitung (bei der Heißmessung zusätzlich zu deren Wert). Auf 0 zurück mit `Z_OFFSET_ZURUECKSETZEN`.
-- Technik: `z_tasten.cfg` benennt `PRINT_START` und `PRINT_END` aus der `macros.cfg` um und ruft sie auf (`rename_existing`).
-- `3DArtmaker-upgrade` fragt nach und ergänzt vorhandene Configs (mit Sicherung). Deine Werte in der `z_tasten.cfg` bleiben, angepasst werden nur die untere Grenze und der neue Teil am Ende, dazu der Menüpunkt in der `rf_display.cfg`.
+- Technik: Die Makros stehen in `z_tasten.cfg`. `PRINT_START` ruft am Anfang `_Z_OFS_BEGIN` und am Ende `_Z_OFS_START` auf, `PRINT_END` am Anfang `_Z_OFS_END`. Ohne `z_tasten.cfg` tun diese Aufrufe nichts.
+- `3DArtmaker-upgrade` fragt nach und ergänzt vorhandene Configs (mit Sicherung). Deine Werte in der `z_tasten.cfg` bleiben, angepasst werden nur die untere Grenze und der neue Teil am Ende, dazu die drei Aufrufe in `PRINT_START`/`PRINT_END` und der Menüpunkt in der `rf_display.cfg`. In 1.7.28 schlug dieser Schritt fehl (Klipper wurde nicht bereit, die alte Config kam automatisch zurück), ab 1.7.29 geht er.
 
 ### Z-Tasten wie Marlin (ab 1.7.16)
 
