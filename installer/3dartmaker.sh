@@ -694,6 +694,14 @@ PY
     local nz; nz=$(fget v:nozzle)
     nz=$(ui_menu "Hotend: Düse" "Welche Düse ist eingebaut?" "$nz" 0.2 "0,2 mm" 0.3 "0,3 mm" 0.4 "0,4 mm" 0.5 "0,5 mm" 0.6 "0,6 mm" 0.7 "0,7 mm" 0.8 "0,8 mm"); abort_if "$nz"
     fset v:nozzle "$nz"
+    if [ "$EXTR" = dual ]; then
+        local nz1; nz1=$(fget v:nozzle1); [ -n "$nz1" ] || nz1=same
+        nz1=$(ui_menu "Hotend: Düse rechts" "Welche Düse ist am RECHTEN Hotend (T1) eingebaut?\n\nIst sie anders als links (oder das Filament), gibt es keinen Klon-Druck." "$nz1" \
+            same "wie links" 0.2 "0,2 mm" 0.3 "0,3 mm" 0.4 "0,4 mm" 0.5 "0,5 mm" 0.6 "0,6 mm" 0.7 "0,7 mm" 0.8 "0,8 mm"); abort_if "$nz1"
+        fset v:nozzle1 "$nz1"
+    else
+        fset v:nozzle1 same
+    fi
     edit_values "Hotend: Extruder" "Schritte des Extrudermotors pro mm Filament bei $(st microsteps) Mikroschritten.\nDaraus wird rotation_distance berechnet (jetzt $(st rot | tr . ,))." \
         v:esteps "Extruder Steps pro mm" st
     if [ "$EXTR" = dual ]; then
@@ -761,7 +769,10 @@ import json, sys
 s = json.load(sys.stdin)
 f = lambda v: ("%g" % v).replace(".", ",")
 print("Maße:      X %s × Y %s × Z %s mm, Y-Home %s mm vor dem Bett" % (f(s["xmax"]), f(s["ymax"]), f(s["zmax"]), f(s["yhome"])))
-print("Hotend:    Düse %s mm, rotation_distance %s%s" % (f(s["nozzle"]), f(s["rot"]), ", Versatz X %s / Y %s" % (f(s["offx"]), f(s["offy"])) if s["dual"] else ""))
+noz = "links %s mm, rechts %s mm" % (f(s["nozzle"]), f(s["nozzle1"])) if s["dual"] and s.get("nozzle1", s["nozzle"]) != s["nozzle"] else "%s mm" % f(s["nozzle"])
+print("Hotend:    Düse %s, rotation_distance %s%s" % (noz, f(s["rot"]), ", Versatz X %s / Y %s" % (f(s["offx"]), f(s["offy"])) if s["dual"] else ""))
+if s["dual"] and (s.get("nozzle1", s["nozzle"]) != s["nozzle"] or s.get("fil1", s["fil"]) != s["fil"]):
+    print("Klon-Druck: keiner (links und rechts verschiedenes Filament oder verschiedene Düse)")
 x = ["LED" if s["led"] else "", "RF-Display" if s["rfdisp"] else "", "Heißmessung" if s["hp"] else ""]
 if s["board"] == "atmega":
     x.append("DMS-Schutz" if s["guard"] else "ohne DMS-Schutz")
@@ -1723,10 +1734,27 @@ upgrade_hotend() {
     [ ${#dual[@]} -gt 0 ] || ok "Kein Drucker mit zwei Hotends, kein Menüpunkt nötig"
 }
 
+# printer.cfg -> 0 = links und rechts verschiedenes Filament oder verschiedene Duese
+# ([extruder] / [extruder1] filament_diameter, nozzle_diameter). Dann gibt es keinen Klon-Druck.
+klon_differs() {
+    python3 - "$1" <<'PY'
+import configparser, sys
+c = configparser.RawConfigParser(strict=False, inline_comment_prefixes=("#", ";"))
+try:
+    c.read(sys.argv[1])
+    a, b = c["extruder"], c["extruder1"]
+    d = any(abs(float(a.get(k, 0)) - float(b.get(k, 0))) > 1e-6 for k in ("filament_diameter", "nozzle_diameter"))
+except Exception:
+    d = False
+sys.exit(0 if d else 1)
+PY
+}
+
 klon_needed() {   # Datenordner -> 0 = Dual mit [gcode_macro T1], aber noch ohne klon.cfg
     local c="$1/config"
     [ -f "$c/printer.cfg" ] || return 1
     grep -qs '^\[extruder1\]' "$c/printer.cfg" || return 1
+    klon_differs "$c/printer.cfg" && return 1
     grep -qs '^\[include klon.cfg\]' "$c/printer.cfg" && return 1
     grep -qs '^\[gcode_macro T1\]' "$c"/*.cfg || return 1
     return 0
@@ -1780,44 +1808,65 @@ upgrade_klon() {
     done
 }
 
-# Ab 1.7.24: klon.cfg rechnet die Menge fuer T1 um, wenn links und rechts verschiedenes
-# Filament laeuft (filament_diameter in [extruder] und [extruder1]). Alte klon.cfg ersetzen,
-# der eingestellte Mindestabstand (variable_gap) bleibt.
-upgrade_klonfil() {
-    local d todo=()
+# Ab 1.7.27: Klon-Druck nur mit gleichem Filament und gleicher Duese links und rechts.
+# Alte klon.cfg (ohne _KLON_SPERRE) erneuern, der eingestellte Mindestabstand (variable_gap) bleibt.
+# Sind Filament oder Duese verschieden, kommt der Klon-Druck ganz heraus ([include klon.cfg] und klon.cfg).
+upgrade_klonsperre() {
+    local d c todo=() list=""
     for d in "$KHOME/printer_data" "$KHOME"/printer_*_data; do
-        [ -f "$d/config/klon.cfg" ] && ! grep -qs 'SET_EXTRUDER_ROTATION_DISTANCE' "$d/config/klon.cfg" && todo+=("$d")
+        c="$d/config"
+        [ -f "$c/klon.cfg" ] || grep -qs '^\[include klon.cfg\]' "$c/printer.cfg" || continue
+        if grep -qs '^\[include klon.cfg\]' "$c/printer.cfg" && klon_differs "$c/printer.cfg"; then
+            todo+=("$d:aus"); list+="  ~/${d##*/}: Klon-Druck entfernen (links und rechts verschiedenes Filament oder verschiedene Düse)\n"
+        elif [ -f "$c/klon.cfg" ] && ! grep -qs '_KLON_SPERRE' "$c/klon.cfg"; then
+            todo+=("$d:neu"); list+="  ~/${d##*/}: klon.cfg erneuern\n"
+        fi
     done
     [ ${#todo[@]} -gt 0 ] || return 0
-    head1 "Klon-Druck mit verschiedenem Filament"
-    local list=""; for d in "${todo[@]}"; do list+="  ~/${d##*/}\n"; done
-    ui_yesno "Klon-Druck" "klon.cfg erneuern? Die neue Version rechnet die Menge für das rechte Hotend (T1) selbst um, wenn links und rechts verschiedenes Filament läuft (z. B. links 2,85 mm, rechts 1,75 mm). Dein Mindestabstand bleibt.\n\n$list\nVorher wird die Config gesichert, danach startet Klipper neu." || return 0
+    head1 "Klon-Druck nur mit gleichem Filament und gleicher Düse"
+    ui_yesno "Klon-Druck" "Klon-Druck gibt es ab jetzt nur, wenn links und rechts dasselbe Filament und dieselbe Düse eingebaut sind. Sonst bekäme das rechte Hotend (T1) die Schritte des linken und förderte falsch viel.\n\n$list\nVorher wird die Config gesichert, danach startet Klipper neu." || return 0
     prepare_generator
     gen static klon "$WORK/klon.cfg" >/dev/null 2>>"$LOG" || { warn "klon.cfg konnte nicht erzeugt werden"; return 0; }
-    local name c svc port before gap
-    for d in "${todo[@]}"; do
+    local item act name svc port before gap
+    for item in "${todo[@]}"; do
+        d=${item%:*}; act=${item##*:}
         name=${d##*/}; c="$d/config"; port=$(moonraker_port "$d")
         if printer_busy "$port"; then warn "~/$name: Es läuft ein Druck, übersprungen. Bitte später noch einmal."; continue; fi
         svc=$(klipper_service_for "$d") || { warn "~/$name: Klipper-Dienst nicht gefunden, übersprungen"; continue; }
-        if [ "$PROBE" = 1 ]; then say "  [Probe] ~/$name: klon.cfg erneuern, $svc neu starten"; continue; fi
+        if [ "$PROBE" = 1 ]; then
+            if [ "$act" = aus ]; then say "  [Probe] ~/$name: Klon-Druck entfernen, $svc neu starten"
+            else say "  [Probe] ~/$name: klon.cfg erneuern, $svc neu starten"; fi
+            continue
+        fi
         need_sudo
         urun mkdir -p "$KHOME/3dartmaker-backup"
-        urun tar czf "$KHOME/3dartmaker-backup/config-$name-klonfil-$STAMP.tar.gz" -C "$d" config \
+        urun tar czf "$KHOME/3dartmaker-backup/config-$name-klonsperre-$STAMP.tar.gz" -C "$d" config \
             || { warn "~/$name: Sicherung fehlgeschlagen, nichts geändert"; continue; }
-        cp "$c/klon.cfg" "$WORK/klonfil.alt" || continue
-        gap=$(sed -n 's/^variable_gap:[[:space:]]*\([0-9.]*\).*/\1/p' "$WORK/klonfil.alt" | head -1)
-        if [ -n "$gap" ]; then sed "s/^variable_gap:.*/variable_gap: $gap/" "$WORK/klon.cfg" > "$WORK/klonfil.neu"
-        else cp "$WORK/klon.cfg" "$WORK/klonfil.neu"; fi
-        chmod a+x "$WORK"; chmod a+r "$WORK/klonfil.alt" "$WORK/klonfil.neu"
+        cp "$c/printer.cfg" "$WORK/ks.printer.alt" || continue
+        [ -f "$c/klon.cfg" ] && cp "$c/klon.cfg" "$WORK/ks.klon.alt"
+        chmod a+x "$WORK"; chmod a+r "$WORK"/ks.* "$WORK/klon.cfg"
         before=$(klipper_state "$port")
-        urun cp -f "$WORK/klonfil.neu" "$c/klon.cfg"
+        if [ "$act" = aus ]; then
+            grep -v '^\[include klon.cfg\]' "$WORK/ks.printer.alt" > "$WORK/ks.printer.neu"; chmod a+r "$WORK/ks.printer.neu"
+            urun cp -f "$WORK/ks.printer.neu" "$c/printer.cfg"
+            urun rm -f "$c/klon.cfg"
+        else
+            gap=$(sed -n 's/^variable_gap:[[:space:]]*\([0-9.]*\).*/\1/p' "$WORK/ks.klon.alt" | head -1)
+            if [ -n "$gap" ]; then sed "s/^variable_gap:.*/variable_gap: $gap/" "$WORK/klon.cfg" > "$WORK/ks.klon.neu"
+            else cp "$WORK/klon.cfg" "$WORK/ks.klon.neu"; fi
+            chmod a+r "$WORK/ks.klon.neu"
+            urun cp -f "$WORK/ks.klon.neu" "$c/klon.cfg"
+        fi
         run sudo systemctl restart "$svc"
-        if klipper_wait "$port"; then ok "~/$name: klon.cfg erneuert, $svc neu gestartet"
+        if klipper_wait "$port"; then
+            if [ "$act" = aus ]; then ok "~/$name: Klon-Druck entfernt, $svc neu gestartet"; else ok "~/$name: klon.cfg erneuert, $svc neu gestartet"; fi
         elif [ "$before" = ready ]; then
-            urun cp -f "$WORK/klonfil.alt" "$c/klon.cfg"
+            urun cp -f "$WORK/ks.printer.alt" "$c/printer.cfg"
+            [ -f "$WORK/ks.klon.alt" ] && urun cp -f "$WORK/ks.klon.alt" "$c/klon.cfg"
             run sudo systemctl restart "$svc"
-            warn "~/$name: Klipper wurde nicht bereit, die alte klon.cfg ist wieder eingespielt"
+            warn "~/$name: Klipper wurde nicht bereit, die alte Config ist wieder eingespielt"
         else warn "~/$name: geändert. Klipper war schon vorher nicht bereit, bitte in Mainsail prüfen."; fi
+        rm -f "$WORK"/ks.*
     done
 }
 
@@ -1900,7 +1949,7 @@ do_upgrade() {
     upgrade_m600
     upgrade_zjog
     upgrade_klon
-    upgrade_klonfil
+    upgrade_klonsperre
     upgrade_scroll
     upgrade_hotend
 
@@ -1938,7 +1987,7 @@ do_install() {
     apply_config
     restart_klipper
     # Behaltene Config: den Z-Max-Endstop dazu eintragen (RF2000 / RF2000 v2)
-    [ "$CONFIG_CHOICE" = keep ] && { upgrade_zmax; upgrade_output_macro; upgrade_zvel; upgrade_extrude; upgrade_m600; upgrade_zjog; upgrade_klon; upgrade_klonfil; upgrade_scroll; }
+    [ "$CONFIG_CHOICE" = keep ] && { upgrade_zmax; upgrade_output_macro; upgrade_zvel; upgrade_extrude; upgrade_m600; upgrade_zjog; upgrade_klon; upgrade_klonsperre; upgrade_scroll; }
     upgrade_hotend
     install_theme
     install_commands
