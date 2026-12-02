@@ -730,7 +730,8 @@ Beim Dual können die beiden Hotends verschiedenes Filament haben, zum Beispiel 
 
 - Jeder Extruder bekommt seinen eigenen `filament_diameter` (`[extruder]` und `[extruder1]`).
 - Prime Line in `PRINT_START` und `OFFSET_TEST` lesen den Durchmesser beim Druck aus der Config, passend zur Düse. Änderst du `filament_diameter` später von Hand, stimmen die Mengen trotzdem.
-- **Klon-Druck:** T1 fördert selbst die passende Menge, wenn der Durchmesser anders ist als bei T0. `3DArtmaker-upgrade` erneuert dafür eine vorhandene `klon.cfg` (mit Sicherung, dein Mindestabstand bleibt).
+- **Düse rechts (ab 1.7.27):** Installer und Config Creator fragen beim Dual auch nach der Düse rechts (Vorgabe „wie links“). Jeder Extruder bekommt seinen eigenen `nozzle_diameter`, `OFFSET_TEST` rechnet die Menge je Düse.
+- **Klon-Druck nur mit gleichem Filament und gleicher Düse (ab 1.7.27):** Im Klon-Druck bekommt T1 dieselben Schritte wie T0 und würde sonst falsch viel fördern. Sind Filament oder Düse links und rechts verschieden, gibt es keine `klon.cfg` und keinen Schalter „Klon Druck“. `3DArtmaker-upgrade` nimmt den Klon-Druck bei solchen Configs heraus und erneuert sonst eine alte `klon.cfg` (mit Sicherung, dein Mindestabstand bleibt). Ist `klon.cfg` trotzdem eingebunden, meldet Klipper `Klon-Druck gesperrt` und druckt nur mit T0. Bis 1.7.26 rechnete der Klon-Druck die Menge für ein anderes Filament rechts um.
 - **Slicer:** In Orca steht der Durchmesser beim Filament. Wähle für jeden Extruder ein Filamentprofil mit dem passenden Durchmesser.
 
 Ältere Configs rechnen die Prime Line weiter mit festen Werten. Für ein anderes Filament rechts trägst du den Durchmesser in `[extruder1]` ein oder erzeugst die Config neu.
