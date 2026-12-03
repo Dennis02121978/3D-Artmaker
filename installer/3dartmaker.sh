@@ -2449,9 +2449,20 @@ self_update() {
     say "  Neue Installer-Version ${tag#v} (installiert $VERSION) wird geladen …"
     LATEST_TAG=$tag; release_download 3dartmaker-install.sh
     if [ "$PROBE" = 1 ]; then say "  [Probe] Installer würde ersetzt"; return 0; fi
-    sudo install -D -m 755 "$WORK/3dartmaker-install.sh" "$LIBDIR/3dartmaker.sh"
+    # Nur einmal neu starten. Klappt das Ersetzen nicht (z. B. sudo ohne Terminal), geht es mit
+    # dieser Version weiter, statt sich immer wieder neu zu starten (Endlosschleife bis 1.7.34).
+    if [ -n "${RF_SELF_UPDATED:-}" ]; then warn "Installer wurde schon ersetzt, es geht mit Version $VERSION weiter."; return 0; fi
+    need_sudo
+    if ! sudo install -D -m 755 "$WORK/3dartmaker-install.sh" "$LIBDIR/3dartmaker.sh" \
+       || [ "$(sed -n 's/^VERSION="\(.*\)"$/\1/p' "$LIBDIR/3dartmaker.sh" | head -1)" != "${tag#v}" ]; then
+        warn "Installer konnte nicht ersetzt werden, es geht mit Version $VERSION weiter."
+        return 0
+    fi
     ok "Installer aktualisiert, starte neu …"
-    exec "$LIBDIR/3dartmaker.sh" upgrade "${ARGS[@]}"
+    # "upgrade" nur einmal übergeben (ARGS enthält es schon, wenn so aufgerufen)
+    local a args=(upgrade); for a in "${ARGS[@]}"; do [ "$a" = upgrade ] || args+=("$a"); done
+    export RF_SELF_UPDATED=1
+    exec "$LIBDIR/3dartmaker.sh" "${args[@]}"
 }
 
 do_upgrade() {
