@@ -736,6 +736,25 @@ Beim Dual können die beiden Hotends verschiedenes Filament haben, zum Beispiel 
 
 Ältere Configs rechnen die Prime Line weiter mit festen Werten. Für ein anderes Filament rechts trägst du den Durchmesser in `[extruder1]` ein oder erzeugst die Config neu.
 
+### Matrix Scan wie Marlin und RF-Repetier (ab 1.7.31)
+
+Der Matrix Scan am Display (**Konfiguration → Z Kalibrierung → Matrix Scan / PLA / ABS**) läuft jetzt genau wie unter Marlin RFxxxx und RF-Repetier:
+
+- Nach dem Referenzieren fährt der Drucker direkt zum ersten Rasterpunkt. Vorher wurde zuerst die Bettmitte gemessen.
+- Gemessen wird alle 20 mm ab dem Schalter, in Schlangenlinie (RF2000 v2 Dual 10 × 13 Punkte, RF2000 Dual 11 × 11).
+- Jeder Punkt wird mit dem Verfahren der RF-Firmware gemessen: in 0,02-mm-Schritten bis zum Kontakt, dann in 0,004-mm-Schritten und Einzelschritten zurück, bis die Wägezelle wieder Ruhe meldet. Fehler wie „Heizbett zu uneben“ wiederholen den Punkt bis zu 5 Mal.
+- **PLA / ABS:** Bett 60 / 100 °C und Düse 100 °C, 10 Minuten warten, scannen. Danach Düse 210 / 240 °C, 10 Minuten warten und die ganze Matrix bei Drucktemperatur korrigieren.
+- Das Bettnetz wird gespeichert, Klipper startet danach neu. **Abbrechen:** Zurück-Taste 1 Sekunde halten.
+- In der Konsole: `RF_HEATBED_SCAN MODE=0` (normal), `MODE=1` (PLA), `MODE=2` (ABS). Das Makro `bed_calibrate` in Mainsail misst weiter wie bisher.
+
+Das braucht Klipper aus dem RF-Fork ab 03.12.2026 (Modul `rf_heatbed_scan`, in Mainsail **Firmware-Update**). `3DArtmaker-upgrade` fragt danach nach und ergänzt vorhandene Configs: `[rf_heatbed_scan]` in der `printer.cfg` und das Makro `_RF_MATRIX_SCAN` in der `rf_display.cfg` (mit Sicherung, Klipper startet neu). Ohne das neue Klipper läuft der Matrix Scan wie bisher.
+
+### Display-Tasten halten: erst Einzelschritte, dann 5er-Schritte (ab 1.7.31)
+
+Hältst du am Display die Taste hoch oder runter, wiederholt sie sich nach 0,5 s alle 0,3 s. Beim Ändern eines Werts kommen erst 5 einzelne Schritte, danach geht es in 5er-Schritten auf glatte Werte weiter (Temperatur 200, 201 … 205, 210, 215). Kurz tippen ist ein Schritt. Bisher passierte beim Halten nichts.
+
+Temperaturen und Lüfter ändern sich deshalb jetzt in 1er-Schritten (bisher 5). Das braucht Klipper aus dem RF-Fork ab 03.12.2026. `3DArtmaker-upgrade` stellt vorhandene Configs danach um (mit Sicherung). Unter Marlin gilt dasselbe ab Marlin RFxxxx v1.0.26.
+
 ### Heißmessung: zweite Messung 5 mm daneben (ab 1.7.30)
 
 Bei der Heißmessung vor dem Druck (`HOT_Z_PROBE`) liegt die zweite Messung 5 mm neben der ersten (bisher 2 mm in X). Der erste Punkt ist wie bisher zufällig (`MIN` bis `MAX`), jetzt auch die Richtung zum zweiten Punkt (zwischen +X und +Y).

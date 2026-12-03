@@ -1708,6 +1708,185 @@ upgrade_scroll() {
     done
 }
 
+keystep_patch() {   # rf_display.cfg [Zieldatei] -> 0 = Temperaturen/Lüfter noch in 5er-Schritten
+    python3 - "$1" "${2:-}" <<'PY'
+import re, sys
+src, out = sys.argv[1], sys.argv[2]
+try:
+    with open(src, encoding="utf-8", newline="") as f:
+        text = f.read()
+except (OSError, UnicodeDecodeError):
+    sys.exit(1)
+n = 0
+def fix(m):
+    global n
+    blk, k = re.subn(r'(?m)^input_step:[ \t]*5(\.0)?[ \t]*$', 'input_step: 1', m.group(0), count=1)
+    n += k
+    return blk
+text = re.sub(r'(?ms)^\[menu rf (ext bed|ext t0|ext t1|fan speed)\][ \t]*\n.*?(?=^\[|\Z)', fix, text)
+if not n:
+    sys.exit(1)
+if out:
+    with open(out, "w", encoding="utf-8", newline="") as f:
+        f.write(text)
+sys.exit(0)
+PY
+}
+
+upgrade_keystep() {
+    [ "$FORK" = 1 ] || return 0
+    # Erst wenn Klipper die Tasten wiederholt (Fork ab 2026-12-03), sonst wären es nur noch 1er-Schritte
+    grep -qs key_repeat_delay "$KHOME/klipper/klippy/extras/display/menu_keys.py" || return 0
+    local d todo=()
+    for d in "$KHOME/printer_data" "$KHOME"/printer_*_data; do
+        [ -f "$d/config/rf_display.cfg" ] && keystep_patch "$d/config/rf_display.cfg" && todo+=("$d")
+    done
+    [ ${#todo[@]} -gt 0 ] || return 0
+    head1 "Temperatur am Display"
+    local list=""; for d in "${todo[@]}"; do list+="  ~/${d##*/}\n"; done
+    ui_yesno "Temperatur am Display" "Temperaturen und Lüfter am Display in 1er-Schritten ändern? Hältst du die Taste hoch oder runter, kommen erst 5 einzelne Schritte, danach geht es in 5er-Schritten weiter.\n\n$list\nVorher wird die Config gesichert, danach startet Klipper neu." || return 0
+    local name c svc port before
+    for d in "${todo[@]}"; do
+        name=${d##*/}; c="$d/config"; port=$(moonraker_port "$d")
+        if printer_busy "$port"; then warn "~/$name: Es läuft ein Druck, übersprungen. Bitte später noch einmal."; continue; fi
+        svc=$(klipper_service_for "$d") || { warn "~/$name: Klipper-Dienst nicht gefunden, übersprungen"; continue; }
+        if [ "$PROBE" = 1 ]; then say "  [Probe] ~/$name: Temperatur am Display in 1er-Schritten, $svc neu starten"; continue; fi
+        need_sudo
+        urun mkdir -p "$KHOME/3dartmaker-backup"
+        urun tar czf "$KHOME/3dartmaker-backup/config-$name-keystep-$STAMP.tar.gz" -C "$d" config \
+            || { warn "~/$name: Sicherung fehlgeschlagen, nichts geändert"; continue; }
+        cp "$c/rf_display.cfg" "$WORK/keystep.alt" || continue
+        keystep_patch "$c/rf_display.cfg" "$WORK/keystep.neu" || { warn "~/$name: Config konnte nicht angepasst werden, nichts geändert"; continue; }
+        chmod a+x "$WORK"; chmod a+r "$WORK/keystep.alt" "$WORK/keystep.neu"
+        before=$(klipper_state "$port")
+        urun cp -f "$WORK/keystep.neu" "$c/rf_display.cfg"
+        run sudo systemctl restart "$svc"
+        if klipper_wait "$port"; then ok "~/$name: Temperatur am Display in 1er-Schritten, $svc neu gestartet"
+        elif [ "$before" = ready ]; then
+            urun cp -f "$WORK/keystep.alt" "$c/rf_display.cfg"
+            run sudo systemctl restart "$svc"
+            warn "~/$name: Klipper wurde nicht bereit, die alte rf_display.cfg ist wieder eingespielt"
+        else warn "~/$name: geändert. Klipper war schon vorher nicht bereit, bitte in Mainsail prüfen."; fi
+    done
+}
+
+hbscan_patch() {   # CONFIGORDNER [ZIELORDNER] -> 0 = Matrix Scan noch nicht wie Marlin
+    python3 - "$1" "${2:-}" <<'PY'
+import os, re, sys
+src, out = sys.argv[1], sys.argv[2]
+def rd(n):
+    with open(os.path.join(src, n), encoding="utf-8", newline="") as f:
+        return f.read()
+try:
+    pc, disp = rd("printer.cfg"), rd("rf_display.cfg")
+except (OSError, UnicodeDecodeError):
+    sys.exit(1)
+if (re.search(r'(?m)^\[rf_heatbed_scan\]', pc) or not re.search(r'(?m)^\[rf1000_load_cell_probe\]', pc)
+        or "RF_HEATBED_SCAN" in disp):
+    sys.exit(1)
+def sec(name):
+    m = re.search(r'(?ms)^\[' + re.escape(name) + r'\][ \t]*\n(.*?)(?=^\[|\Z)', pc)
+    return m.group(1) if m else ""
+def val(name, key):
+    m = re.search(r'(?m)^' + key + r'[ \t]*[:=][ \t]*(-?[0-9.]+)', sec(name))
+    return float(m.group(1)) if m else None
+xmax, ype, ymax = val("stepper_x", "position_max"), val("stepper_y", "position_endstop"), val("stepper_y", "position_max")
+if None in (xmax, ype, ymax):
+    sys.exit(1)
+yhome = -ype
+ytravel = ymax + yhome
+marlin_y = 290. if ytravel >= 290 else ytravel      # wie Marlin RFxxxx: RF2000 v2 290, sonst 245
+dual = bool(re.search(r'(?m)^\[extruder1\]', pc))
+xs, xe = (0. if dual else 15.), xmax - 5
+ys, ye = 30 - yhome, min(marlin_y - 5 - yhome, ymax)
+f = lambda v: ("%.3f" % v).rstrip("0").rstrip(".")
+block = ("[rf_heatbed_scan]\n"
+         "# Matrix Scan wie RF-Repetier und Marlin RFxxxx (RF_HEATBED_SCAN, Display: Konfiguration > Z Kalibrierung).\n"
+         "# Raster alle 20 mm wie Marlin (X ab %s, Y ab Schalter + 30 mm). Klipper-Y = Marlin-Y - %s (Y=0 an der Bettvorderkante).\n"
+         "# Abbrechen: Zurueck-Taste am Display 1 s halten.\n"
+         "scan_start: %s,%s\nscan_end: %s,%s\nscan_step: 20\ncalibration_point: 100,%s\n"
+         % (f(xs), f(yhome), f(xs), f(ys), f(xe), f(ye), f(100 - yhome)))
+m = re.search(r'(?ms)^\[bed_mesh\][ \t]*\n.*?(?=^\[|^#\*#|\Z)', pc)
+if m:
+    body = m.group(0).rstrip("\n") + "\n\n\n"
+    pc = pc[:m.start()] + body + block + "\n\n" + pc[m.end():]
+else:
+    i = pc.find("#*# <---")
+    i = len(pc) if i < 0 else i
+    pc = pc[:i].rstrip("\n") + "\n\n\n" + block + "\n" + pc[i:]
+macro = """# Matrix Scan wie RF-Repetier und Marlin RFxxxx (RF_HEATBED_SCAN, Modul rf_heatbed_scan):
+# referenzieren, direkt zum ersten Rasterpunkt, alle 20 mm messen, Bettnetz speichern.
+# BED=60 = PLA, BED=100 = ABS (mit Duese, 10 min warten, danach Korrektur bei Drucktemperatur).
+# Ohne [rf_heatbed_scan] in der printer.cfg wie bisher mit BED_CALIBRATE.
+[gcode_macro _RF_MATRIX_SCAN]
+gcode:
+    {% set bed = params.BED|default(0)|int %}
+    {% if printer.configfile.settings.rf_heatbed_scan is defined %}
+    RF_HEATBED_SCAN MODE={2 if bed >= 100 else (1 if bed > 0 else 0)}
+    {% else %}
+    {% if bed > 0 %}
+    M117 Heize Bett auf {bed}...
+    M190 S{bed}
+    {% endif %}
+    {% if printer.toolhead.homed_axes != "xyz" %}
+    G28
+    {% endif %}
+    M117 Matrix Scan...
+    BED_CALIBRATE
+    {% endif %}
+"""
+disp, n = re.subn(r'(?s)(?:# Matrix Scan: referenzieren[^\n]*\n(?:#[^\n]*\n)*)?\[gcode_macro _RF_MATRIX_SCAN\]\n'
+                  r'gcode:\n(?:[ \t]+[^\n]*\n|[ \t]*\n(?=[ \t]))*', lambda m: macro, disp, count=1)
+if not n:
+    sys.exit(1)
+if out:
+    for name, text in (("printer.cfg", pc), ("rf_display.cfg", disp)):
+        with open(os.path.join(out, name), "w", encoding="utf-8", newline="") as fh:
+            fh.write(text)
+sys.exit(0)
+PY
+}
+
+upgrade_hbscan() {
+    [ "$FORK" = 1 ] || return 0
+    # Erst wenn Klipper das Modul hat (Fork ab 2026-12-03)
+    [ -f "$KHOME/klipper/klippy/extras/rf_heatbed_scan.py" ] || return 0
+    local d todo=()
+    for d in "$KHOME/printer_data" "$KHOME"/printer_*_data; do
+        [ -f "$d/config/rf_display.cfg" ] && hbscan_patch "$d/config" && todo+=("$d")
+    done
+    [ ${#todo[@]} -gt 0 ] || return 0
+    head1 "Matrix Scan wie Marlin"
+    local list=""; for d in "${todo[@]}"; do list+="  ~/${d##*/}\n"; done
+    ui_yesno "Matrix Scan" "Matrix Scan am Display wie bei Marlin und RF-Repetier? Er fährt nach dem Referenzieren direkt zum ersten Rasterpunkt, misst alle 20 mm in Schlangenlinie mit dem Verfahren der RF-Firmware und speichert das Bettnetz. PLA/ABS heizen wie bei Marlin auch die Düse und korrigieren am Ende bei Drucktemperatur.\n\n$list\nprinter.cfg bekommt [rf_heatbed_scan], rf_display.cfg das neue Makro. Vorher wird die Config gesichert, danach startet Klipper neu." || return 0
+    local name c svc port before
+    for d in "${todo[@]}"; do
+        name=${d##*/}; c="$d/config"; port=$(moonraker_port "$d")
+        if printer_busy "$port"; then warn "~/$name: Es läuft ein Druck, übersprungen. Bitte später noch einmal."; continue; fi
+        svc=$(klipper_service_for "$d") || { warn "~/$name: Klipper-Dienst nicht gefunden, übersprungen"; continue; }
+        if [ "$PROBE" = 1 ]; then say "  [Probe] ~/$name: Matrix Scan wie Marlin, $svc neu starten"; continue; fi
+        need_sudo
+        urun mkdir -p "$KHOME/3dartmaker-backup"
+        urun tar czf "$KHOME/3dartmaker-backup/config-$name-hbscan-$STAMP.tar.gz" -C "$d" config \
+            || { warn "~/$name: Sicherung fehlgeschlagen, nichts geändert"; continue; }
+        mkdir -p "$WORK/hbscan.alt" "$WORK/hbscan.neu"
+        cp "$c/printer.cfg" "$c/rf_display.cfg" "$WORK/hbscan.alt/" || continue
+        hbscan_patch "$c" "$WORK/hbscan.neu" || { warn "~/$name: Config konnte nicht angepasst werden, nichts geändert"; continue; }
+        chmod a+x "$WORK" "$WORK/hbscan.alt" "$WORK/hbscan.neu"; chmod a+r "$WORK"/hbscan.alt/* "$WORK"/hbscan.neu/*
+        before=$(klipper_state "$port")
+        urun cp -f "$WORK/hbscan.neu/printer.cfg" "$c/printer.cfg"
+        urun cp -f "$WORK/hbscan.neu/rf_display.cfg" "$c/rf_display.cfg"
+        run sudo systemctl restart "$svc"
+        if klipper_wait "$port"; then ok "~/$name: Matrix Scan wie Marlin, $svc neu gestartet"
+        elif [ "$before" = ready ]; then
+            urun cp -f "$WORK/hbscan.alt/printer.cfg" "$c/printer.cfg"
+            urun cp -f "$WORK/hbscan.alt/rf_display.cfg" "$c/rf_display.cfg"
+            run sudo systemctl restart "$svc"
+            warn "~/$name: Klipper wurde nicht bereit, die alte Config ist wieder eingespielt"
+        else warn "~/$name: geändert. Klipper war schon vorher nicht bereit, bitte in Mainsail prüfen."; fi
+    done
+}
+
 # ---------------------------------------------------------------- Hotends ausrichten (rf-update)
 # Der Menüpunkt kommt sonst nur beim Installieren/Aktualisieren von rf-update dazu. Bei jedem
 # Upgrade und nach dem Einspielen einer Config neu abgleichen: jeder Drucker mit [extruder1]
@@ -2126,6 +2305,8 @@ do_upgrade() {
     upgrade_zofs
     upgrade_hotz
     upgrade_scroll
+    upgrade_keystep
+    upgrade_hbscan
     upgrade_hotend
 
     head1 "Betriebssystem"
@@ -2162,7 +2343,7 @@ do_install() {
     apply_config
     restart_klipper
     # Behaltene Config: den Z-Max-Endstop dazu eintragen (RF2000 / RF2000 v2)
-    [ "$CONFIG_CHOICE" = keep ] && { upgrade_zmax; upgrade_output_macro; upgrade_zvel; upgrade_extrude; upgrade_m600; upgrade_zjog; upgrade_klon; upgrade_klonsperre; upgrade_zofs; upgrade_hotz; upgrade_scroll; }
+    [ "$CONFIG_CHOICE" = keep ] && { upgrade_zmax; upgrade_output_macro; upgrade_zvel; upgrade_extrude; upgrade_m600; upgrade_zjog; upgrade_klon; upgrade_klonsperre; upgrade_zofs; upgrade_hotz; upgrade_scroll; upgrade_keystep; upgrade_hbscan; }
     upgrade_hotend
     install_theme
     install_commands
