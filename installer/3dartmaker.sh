@@ -350,11 +350,35 @@ state_set() {
     sudo install -m 644 "$WORK/state" "$STATE"
 }
 
-printer_busy() {  # 0 = gerade Druck oder Pause
-    local s
-    s=$(curl -fs --max-time 3 "http://127.0.0.1:${1:-7125}/printer/objects/query?print_stats=state" 2>/dev/null \
-        | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["status"]["print_stats"]["state"])' 2>/dev/null)
-    [ "$s" = printing ] || [ "$s" = paused ]
+printer_busy() {  # Moonraker-Port -> 0 = Drucker arbeitet (Druck, Pause, laufender Befehl wie Matrix Scan, Heizung an)
+    # Grund steht danach in BUSY_WHY. Ein Neustart von Klipper mitten in einem Befehl oder bei
+    # eingeschalteter Heizung bricht ab und kann die Platine in den Shutdown bringen.
+    BUSY_WHY=$(python3 -c '
+import json, sys, urllib.request
+base = "http://127.0.0.1:%s/printer/objects/" % sys.argv[1]
+def get(q):
+    with urllib.request.urlopen(base + q, timeout=3) as r:
+        return json.load(r)["result"]
+try:
+    st = get("query?print_stats=state&idle_timeout=state&heaters=available_heaters")["status"]
+except Exception:
+    sys.exit(0)
+ps = st.get("print_stats", {}).get("state")
+if ps in ("printing", "paused"):
+    print("Druck" if ps == "printing" else "Druck pausiert"); sys.exit(0)
+if st.get("idle_timeout", {}).get("state") == "Printing":
+    print("ein Befehl läuft, z. B. Matrix Scan"); sys.exit(0)
+heaters = st.get("heaters", {}).get("available_heaters", [])
+if heaters:
+    try:
+        hs = get("query?" + "&".join("%s=target" % h.replace(" ", "%20") for h in heaters))["status"]
+    except Exception:
+        hs = {}
+    on = [h for h in heaters if (hs.get(h) or {}).get("target", 0) > 0]
+    if on:
+        print("Heizung an: " + ", ".join(on))
+' "${1:-7125}" 2>/dev/null)
+    [ -n "$BUSY_WHY" ]
 }
 
 # ---------------------------------------------------------------- Systempruefung
@@ -434,7 +458,7 @@ check_system() {
 
     if [ "${UPGRADABLE:-0}" -gt 0 ]; then
         if ui_yesno "Systemupdates" "$UPGRADABLE Pakete des Betriebssystems können aktualisiert werden.\n\nJetzt aktualisieren (apt upgrade)? Das kann einige Minuten dauern.\nWährend eines Drucks besser später machen." nein; then
-            if printer_busy; then warn "Gerade läuft ein Druck, das Systemupdate wird übersprungen."
+            if printer_busy; then warn "Der Drucker arbeitet gerade ($BUSY_WHY), das Systemupdate wird übersprungen."
             else need_sudo; sapt apt-get upgrade -y; fi
         fi
     fi
@@ -854,7 +878,7 @@ install_packages() {   # Paketnamen …
     local v=${LATEST_TAG#v} files=() p
     for p in "$@"; do files+=("${p}_${v}_all.deb"); done
     release_download "${files[@]}"
-    if printer_busy; then fail "Gerade läuft ein Druck. Bitte nach dem Druck installieren."; fi
+    if printer_busy; then fail "Der Drucker arbeitet gerade ($BUSY_WHY). Bitte danach installieren."; fi
     need_sudo
     local debs=(); for p in "${files[@]}"; do debs+=("$WORK/$p"); done
     if [[ " $* " == *" rf-terminal "* ]] && pkg_installed rf-terminal && in_web_terminal; then
@@ -1059,7 +1083,7 @@ upgrade_rfdir() {
     local name c svc port before log moved
     for d in "${todo[@]}"; do
         name=${d##*/}; c="$d/config"; port=$(moonraker_port "$d")
-        if printer_busy "$port"; then warn "~/$name: Es läuft ein Druck, übersprungen. Bitte später noch einmal."; continue; fi
+        if printer_busy "$port"; then warn "~/$name: Der Drucker arbeitet gerade ($BUSY_WHY), übersprungen. Bitte später noch einmal."; continue; fi
         svc=$(klipper_service_for "$d") || { warn "~/$name: Klipper-Dienst nicht gefunden, übersprungen"; continue; }
         if [ "$PROBE" = 1 ]; then say "  [Probe] ~/$name: Dateien in den Ordner $RFD, $svc neu starten"; continue; fi
         need_sudo
@@ -1327,7 +1351,7 @@ upgrade_theme() {   # liegt das Design bei einem Drucker, kommt es auf alle
 
 restart_klipper() {
     [ "$CONFIG_CHANGED" = 1 ] || return 0
-    if printer_busy; then warn "Gerade läuft ein Druck. Klipper bitte nach dem Druck neu starten."; return; fi
+    if printer_busy; then warn "Der Drucker arbeitet gerade ($BUSY_WHY). Klipper bitte danach neu starten."; return; fi
     run sudo systemctl restart "$SERVICE" && ok "Klipper neu gestartet ($SERVICE)"
 }
 
@@ -1477,7 +1501,7 @@ upgrade_zmax() {
     local name c svc port before new f
     for d in "${todo[@]}"; do
         name=${d##*/}; c="$d/config"; port=$(moonraker_port "$d")
-        if printer_busy "$port"; then warn "~/$name: Es läuft ein Druck, übersprungen. Bitte später noch einmal."; continue; fi
+        if printer_busy "$port"; then warn "~/$name: Der Drucker arbeitet gerade ($BUSY_WHY), übersprungen. Bitte später noch einmal."; continue; fi
         svc=$(klipper_service_for "$d") || { warn "~/$name: Klipper-Dienst nicht gefunden, übersprungen"; continue; }
         if [ "$PROBE" = 1 ]; then say "  [Probe] ~/$name: [rf_z_max] eintragen, $svc neu starten"; continue; fi
         need_sudo
@@ -1542,7 +1566,7 @@ upgrade_output_macro() {
     local name c r svc port before
     for d in "${todo[@]}"; do
         name=${d##*/}; c="$d/config"; port=$(moonraker_port "$d")
-        if printer_busy "$port"; then warn "~/$name: Es läuft ein Druck, übersprungen. Bitte später noch einmal."; continue; fi
+        if printer_busy "$port"; then warn "~/$name: Der Drucker arbeitet gerade ($BUSY_WHY), übersprungen. Bitte später noch einmal."; continue; fi
         svc=$(klipper_service_for "$d") || { warn "~/$name: Klipper-Dienst nicht gefunden, übersprungen"; continue; }
         if [ "$PROBE" = 1 ]; then say "  [Probe] ~/$name: Makro anhängen, $svc neu starten"; continue; fi
         need_sudo
@@ -1604,7 +1628,7 @@ upgrade_extrude() {
     local name c svc port before
     for d in "${todo[@]}"; do
         name=${d##*/}; c="$d/config"; port=$(moonraker_port "$d")
-        if printer_busy "$port"; then warn "~/$name: Es läuft ein Druck, übersprungen. Bitte später noch einmal."; continue; fi
+        if printer_busy "$port"; then warn "~/$name: Der Drucker arbeitet gerade ($BUSY_WHY), übersprungen. Bitte später noch einmal."; continue; fi
         svc=$(klipper_service_for "$d") || { warn "~/$name: Klipper-Dienst nicht gefunden, übersprungen"; continue; }
         if [ "$PROBE" = 1 ]; then say "  [Probe] ~/$name: max_extrude_only_distance $EXTRUDE_MIN, $svc neu starten"; continue; fi
         need_sudo
@@ -1666,7 +1690,7 @@ upgrade_zvel() {
     local name c svc port before
     for d in "${todo[@]}"; do
         name=${d##*/}; c="$d/config"; port=$(moonraker_port "$d")
-        if printer_busy "$port"; then warn "~/$name: Es läuft ein Druck, übersprungen. Bitte später noch einmal."; continue; fi
+        if printer_busy "$port"; then warn "~/$name: Der Drucker arbeitet gerade ($BUSY_WHY), übersprungen. Bitte später noch einmal."; continue; fi
         svc=$(klipper_service_for "$d") || { warn "~/$name: Klipper-Dienst nicht gefunden, übersprungen"; continue; }
         if [ "$PROBE" = 1 ]; then say "  [Probe] ~/$name: max_z_velocity 20, $svc neu starten"; continue; fi
         need_sudo
@@ -1758,7 +1782,7 @@ upgrade_m600() {
     local name c r svc port before
     for d in "${todo[@]}"; do
         name=${d##*/}; c="$d/config"; port=$(moonraker_port "$d")
-        if printer_busy "$port"; then warn "~/$name: Es läuft ein Druck, übersprungen. Bitte später noch einmal."; continue; fi
+        if printer_busy "$port"; then warn "~/$name: Der Drucker arbeitet gerade ($BUSY_WHY), übersprungen. Bitte später noch einmal."; continue; fi
         svc=$(klipper_service_for "$d") || { warn "~/$name: Klipper-Dienst nicht gefunden, übersprungen"; continue; }
         if [ "$PROBE" = 1 ]; then say "  [Probe] ~/$name: M600 ersetzen, $svc neu starten"; continue; fi
         need_sudo
@@ -1829,7 +1853,7 @@ upgrade_zjog() {
     local name c r svc port before
     for d in "${todo[@]}"; do
         name=${d##*/}; c="$d/config"; port=$(moonraker_port "$d")
-        if printer_busy "$port"; then warn "~/$name: Es läuft ein Druck, übersprungen. Bitte später noch einmal."; continue; fi
+        if printer_busy "$port"; then warn "~/$name: Der Drucker arbeitet gerade ($BUSY_WHY), übersprungen. Bitte später noch einmal."; continue; fi
         svc=$(klipper_service_for "$d") || { warn "~/$name: Klipper-Dienst nicht gefunden, übersprungen"; continue; }
         if [ "$PROBE" = 1 ]; then say "  [Probe] ~/$name: Z-Tasten tippen und halten, $svc neu starten"; continue; fi
         need_sudo
@@ -1890,7 +1914,7 @@ upgrade_scroll() {
     local name c r svc port before
     for d in "${todo[@]}"; do
         name=${d##*/}; c="$d/config"; port=$(moonraker_port "$d")
-        if printer_busy "$port"; then warn "~/$name: Es läuft ein Druck, übersprungen. Bitte später noch einmal."; continue; fi
+        if printer_busy "$port"; then warn "~/$name: Der Drucker arbeitet gerade ($BUSY_WHY), übersprungen. Bitte später noch einmal."; continue; fi
         svc=$(klipper_service_for "$d") || { warn "~/$name: Klipper-Dienst nicht gefunden, übersprungen"; continue; }
         if [ "$PROBE" = 1 ]; then say "  [Probe] ~/$name: Lauftext am Display, $svc neu starten"; continue; fi
         need_sudo
@@ -1953,7 +1977,7 @@ upgrade_keystep() {
     local name c r svc port before
     for d in "${todo[@]}"; do
         name=${d##*/}; c="$d/config"; port=$(moonraker_port "$d")
-        if printer_busy "$port"; then warn "~/$name: Es läuft ein Druck, übersprungen. Bitte später noch einmal."; continue; fi
+        if printer_busy "$port"; then warn "~/$name: Der Drucker arbeitet gerade ($BUSY_WHY), übersprungen. Bitte später noch einmal."; continue; fi
         svc=$(klipper_service_for "$d") || { warn "~/$name: Klipper-Dienst nicht gefunden, übersprungen"; continue; }
         if [ "$PROBE" = 1 ]; then say "  [Probe] ~/$name: Temperatur am Display in 1er-Schritten, $svc neu starten"; continue; fi
         need_sudo
@@ -2070,7 +2094,7 @@ upgrade_hbscan() {
     local name c r svc port before
     for d in "${todo[@]}"; do
         name=${d##*/}; c="$d/config"; port=$(moonraker_port "$d")
-        if printer_busy "$port"; then warn "~/$name: Es läuft ein Druck, übersprungen. Bitte später noch einmal."; continue; fi
+        if printer_busy "$port"; then warn "~/$name: Der Drucker arbeitet gerade ($BUSY_WHY), übersprungen. Bitte später noch einmal."; continue; fi
         svc=$(klipper_service_for "$d") || { warn "~/$name: Klipper-Dienst nicht gefunden, übersprungen"; continue; }
         if [ "$PROBE" = 1 ]; then say "  [Probe] ~/$name: Matrix Scan mit rf_heatbed_scan, $svc neu starten"; continue; fi
         need_sudo
@@ -2167,7 +2191,7 @@ upgrade_klon() {
     local name c r svc port before
     for d in "${todo[@]}"; do
         name=${d##*/}; c="$d/config"; port=$(moonraker_port "$d")
-        if printer_busy "$port"; then warn "~/$name: Es läuft ein Druck, übersprungen. Bitte später noch einmal."; continue; fi
+        if printer_busy "$port"; then warn "~/$name: Der Drucker arbeitet gerade ($BUSY_WHY), übersprungen. Bitte später noch einmal."; continue; fi
         svc=$(klipper_service_for "$d") || { warn "~/$name: Klipper-Dienst nicht gefunden, übersprungen"; continue; }
         if [ "$PROBE" = 1 ]; then say "  [Probe] ~/$name: klon.cfg einbinden, $svc neu starten"; continue; fi
         need_sudo
@@ -2262,7 +2286,7 @@ upgrade_zofs() {
     local name c r svc port before disp m rc
     for d in "${todo[@]}"; do
         name=${d##*/}; c="$d/config"; r=$(rfdir "$c"); port=$(moonraker_port "$d"); m=$(zofs_macros_file "$d")
-        if printer_busy "$port"; then warn "~/$name: Es läuft ein Druck, übersprungen. Bitte später noch einmal."; continue; fi
+        if printer_busy "$port"; then warn "~/$name: Der Drucker arbeitet gerade ($BUSY_WHY), übersprungen. Bitte später noch einmal."; continue; fi
         svc=$(klipper_service_for "$d") || { warn "~/$name: Klipper-Dienst nicht gefunden, übersprungen"; continue; }
         if [ "$PROBE" = 1 ]; then say "  [Probe] ~/$name: Z-Tasten und Z-Offset erneuern (${m##*/}), $svc neu starten"; continue; fi
         need_sudo
@@ -2347,7 +2371,7 @@ upgrade_hotz() {
     local name svc port before
     for d in "${todo[@]}"; do
         name=${d##*/}; port=$(moonraker_port "$d"); m=$(hotz_file "$d")
-        if printer_busy "$port"; then warn "~/$name: Es läuft ein Druck, übersprungen. Bitte später noch einmal."; continue; fi
+        if printer_busy "$port"; then warn "~/$name: Der Drucker arbeitet gerade ($BUSY_WHY), übersprungen. Bitte später noch einmal."; continue; fi
         svc=$(klipper_service_for "$d") || { warn "~/$name: Klipper-Dienst nicht gefunden, übersprungen"; continue; }
         if [ "$PROBE" = 1 ]; then say "  [Probe] ~/$name: Heißmessung erneuern (${m##*/}), $svc neu starten"; continue; fi
         cp "$m" "$WORK/hz.alt" || continue
@@ -2393,7 +2417,7 @@ upgrade_klonsperre() {
     for item in "${todo[@]}"; do
         d=${item%:*}; act=${item##*:}
         name=${d##*/}; c="$d/config"; r=$(rfdir "$c"); port=$(moonraker_port "$d")
-        if printer_busy "$port"; then warn "~/$name: Es läuft ein Druck, übersprungen. Bitte später noch einmal."; continue; fi
+        if printer_busy "$port"; then warn "~/$name: Der Drucker arbeitet gerade ($BUSY_WHY), übersprungen. Bitte später noch einmal."; continue; fi
         svc=$(klipper_service_for "$d") || { warn "~/$name: Klipper-Dienst nicht gefunden, übersprungen"; continue; }
         if [ "$PROBE" = 1 ]; then
             if [ "$act" = aus ]; then say "  [Probe] ~/$name: Klon-Druck entfernen, $svc neu starten"
@@ -2538,7 +2562,7 @@ do_upgrade() {
     if [ "${UPGRADABLE:-0}" -gt 0 ]; then
         warn "$UPGRADABLE Systempakete können aktualisiert werden"
         if ui_yesno "Systemupdates" "$UPGRADABLE Pakete des Betriebssystems aktualisieren (apt upgrade)?" nein; then
-            if printer_busy; then warn "Gerade läuft ein Druck, übersprungen."; else need_sudo; sapt apt-get upgrade -y; fi
+            if printer_busy; then warn "Der Drucker arbeitet gerade ($BUSY_WHY), übersprungen."; else need_sudo; sapt apt-get upgrade -y; fi
         fi
     else ok "System ist aktuell"; fi
     box "✔ Fertig! Alles ist geprüft." "" "Mainsail im Browser mit F5 neu laden." "Protokoll: $LOG"
