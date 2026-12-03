@@ -736,9 +736,15 @@ Beim Dual können die beiden Hotends verschiedenes Filament haben, zum Beispiel 
 
 Ältere Configs rechnen die Prime Line weiter mit festen Werten. Für ein anderes Filament rechts trägst du den Durchmesser in `[extruder1]` ein oder erzeugst die Config neu.
 
-### Matrix Scan wie Marlin und RF-Repetier (ab 1.7.31)
+### System Terminal: Menü nach der Anmeldung (ab 1.7.32)
 
-Der Matrix Scan am Display (**Konfiguration → Z Kalibrierung → Matrix Scan / PLA / ABS**) läuft jetzt genau wie unter Marlin RFxxxx und RF-Repetier:
+Im System Terminal erscheint nach der automatischen Anmeldung (Standard-Passwort) gleich ein Menü: Taste vor dem Punkt tippen, dann **Enter**. **1** alles aktualisieren, **2** nur anzeigen, was sich ändern würde, **3** Installer, **4**/**5** weitere Drucker (`rf-multi`), **6** IP-Adresse, **7** freier Speicher, **8** Arbeitsspeicher, **9** laufen Klipper und Moonraker, **p** Passwort ändern, **n** neu starten (fragt nach), **k** Kommandozeile (zurück mit `exit`), **x** abmelden.
+
+Hast du das Passwort geändert, meldest du dich wie bisher an und startest das Menü mit `menue` (auch `3DArtmaker-menu`, auch per SSH). Die Befehlskarten links auf der Seite gibt es dafür nicht mehr. `3DArtmaker-upgrade` bringt das Paket `rf-terminal` auf den neuen Stand, die neue Version gilt ab der nächsten Sitzung.
+
+### Matrix Scan mit dem Messverfahren der RF-Firmware (ab 1.7.31)
+
+Der Matrix Scan am Display (**Konfiguration → Z Kalibrierung → Matrix Scan / PLA / ABS**) läuft jetzt mit dem Ablauf und Messverfahren der RF-Firmware:
 
 - Nach dem Referenzieren fährt der Drucker direkt zum ersten Rasterpunkt. Vorher wurde zuerst die Bettmitte gemessen.
 - Gemessen wird alle 20 mm ab dem Schalter, in Schlangenlinie (RF2000 v2 Dual 10 × 13 Punkte, RF2000 Dual 11 × 11).
@@ -753,7 +759,7 @@ Das braucht Klipper aus dem RF-Fork ab 03.12.2026 (Modul `rf_heatbed_scan`, in M
 
 Hältst du am Display die Taste hoch oder runter, wiederholt sie sich nach 0,5 s alle 0,3 s. Beim Ändern eines Werts kommen erst 5 einzelne Schritte, danach geht es in 5er-Schritten auf glatte Werte weiter (Temperatur 200, 201 … 205, 210, 215). Kurz tippen ist ein Schritt. Bisher passierte beim Halten nichts.
 
-Temperaturen und Lüfter ändern sich deshalb jetzt in 1er-Schritten (bisher 5). Das braucht Klipper aus dem RF-Fork ab 03.12.2026. `3DArtmaker-upgrade` stellt vorhandene Configs danach um (mit Sicherung). Unter Marlin gilt dasselbe ab Marlin RFxxxx v1.0.26.
+Temperaturen und Lüfter ändern sich deshalb jetzt in 1er-Schritten (bisher 5). Das braucht Klipper aus dem RF-Fork ab 03.12.2026. `3DArtmaker-upgrade` stellt vorhandene Configs danach um (mit Sicherung).
 
 ### Heißmessung: zweite Messung 5 mm daneben (ab 1.7.30)
 
@@ -769,9 +775,9 @@ Bei der Heißmessung vor dem Druck (`HOT_Z_PROBE`) liegt die zweite Messung 5 mm
 - Technik: Die Makros stehen in `z_tasten.cfg`. `PRINT_START` ruft am Anfang `_Z_OFS_BEGIN` und am Ende `_Z_OFS_START` auf, `PRINT_END` am Anfang `_Z_OFS_END`. Ohne `z_tasten.cfg` tun diese Aufrufe nichts.
 - `3DArtmaker-upgrade` fragt nach und ergänzt vorhandene Configs (mit Sicherung). Deine Werte in der `z_tasten.cfg` bleiben, angepasst werden nur die untere Grenze und der neue Teil am Ende, dazu die drei Aufrufe in `PRINT_START`/`PRINT_END` und der Menüpunkt in der `rf_display.cfg`. In 1.7.28 schlug dieser Schritt fehl (Klipper wurde nicht bereit, die alte Config kam automatisch zurück), ab 1.7.29 geht er.
 
-### Z-Tasten wie Marlin (ab 1.7.16)
+### Z-Tasten: kurz tippen und halten (ab 1.7.16)
 
-Die Z-Tasten am Drucker reagieren jetzt wie unter Marlin und RF-Repetier: **Kurz tippen** fährt 0,01 mm. **Länger als 0,25 s halten** fährt das Bett mit 9 mm/s, bis du loslässt. Bisher fuhr ein kurzer Druck 0,03 mm, und erst nach 2 Sekunden Halten fuhr das Bett durchgehend. Beim Drucken ändert ein Druck weiter den Z-Offset um 0,005 mm.
+Die Z-Tasten am Drucker reagieren jetzt wie in der RF-Firmware: **Kurz tippen** fährt 0,01 mm. **Länger als 0,25 s halten** fährt das Bett mit 9 mm/s, bis du loslässt. Bisher fuhr ein kurzer Druck 0,03 mm, und erst nach 2 Sekunden Halten fuhr das Bett durchgehend. Beim Drucken ändert ein Druck weiter den Z-Offset um 0,005 mm.
 
 `3DArtmaker-upgrade` fragt nach und stellt vorhandene Configs um (`hold_delay: 0.25`, `hold_speed: 9.0` und im Makro `_Z_JOG` `variable_step: 0.01` in `z_tasten.cfg`, mit Sicherung vorher). Hast du die Werte selbst geändert, bleibt deine Einstellung.
 
@@ -781,7 +787,6 @@ Texte, die länger als die Zeile am Display sind, werden nicht mehr abgeschnitte
 
 - Lange Menüpunkte laufen, sobald Klipper aus dem RF-Fork aktuell ist (Mainsail **Firmware-Update**).
 - Für Statuszeile und Dateinamen passt `3DArtmaker-upgrade` die vorhandene `rf_display.cfg` an, wenn du zustimmst (mit Sicherung vorher). Neue Configs aus dem Installer oder dem Config Creator haben es schon drin.
-- Marlin-RFxxxx kann das ab v1.0.19.
 
 ### Warum wird nicht alles per Klick aktualisiert?
 

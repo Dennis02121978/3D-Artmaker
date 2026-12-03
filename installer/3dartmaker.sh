@@ -1605,7 +1605,7 @@ if out:
     text = text[:m.start()] + sec + text[m.end():]
     text = re.sub(r"(?m)^(variable_step[ \t]*[:=][ \t]*)[0-9.]+[ \t]*$", r"\g<1>0.01", text, count=1)
     new = ("# Kurz tippen: 0,01 mm. Laenger als 0,25 s halten: Das Bett faehrt mit 9 mm/s,\n"
-           "# bis die Taste losgelassen wird (wie Marlin / RF-Repetier).\n")
+           "# bis die Taste losgelassen wird (wie in der RF-Firmware).\n")
     text = re.sub(r"(?ms)(^# Z_DOWN erhoeht Z[^\n]*\n).*?(^# Waehrend eines Drucks)",
                   lambda k: k.group(1) + new + k.group(2), text, count=1)
     with open(out, "w", encoding="utf-8", newline="") as f:
@@ -1620,15 +1620,15 @@ upgrade_zjog() {
         [ -f "$d/config/z_tasten.cfg" ] && zjog_patch "$d/config/z_tasten.cfg" && todo+=("$d")
     done
     [ ${#todo[@]} -gt 0 ] || return 0
-    head1 "Z-Tasten wie Marlin"
+    head1 "Z-Tasten: kurz tippen und halten"
     local list=""; for d in "${todo[@]}"; do list+="  ~/${d##*/}\n"; done
-    ui_yesno "Z-Tasten" "Z-Tasten wie in Marlin einstellen? Kurz tippen fährt dann 0,01 mm, länger als 0,25 s halten fährt das Bett mit 9 mm/s, bis du loslässt. Bisher fuhr ein kurzer Druck 0,03 mm und erst nach 2 Sekunden Halten fuhr das Bett durchgehend.\n\n$list\nVorher wird die Config gesichert, danach startet Klipper neu." || return 0
+    ui_yesno "Z-Tasten" "Z-Tasten wie in der RF-Firmware einstellen? Kurz tippen fährt dann 0,01 mm, länger als 0,25 s halten fährt das Bett mit 9 mm/s, bis du loslässt. Bisher fuhr ein kurzer Druck 0,03 mm und erst nach 2 Sekunden Halten fuhr das Bett durchgehend.\n\n$list\nVorher wird die Config gesichert, danach startet Klipper neu." || return 0
     local name c svc port before
     for d in "${todo[@]}"; do
         name=${d##*/}; c="$d/config"; port=$(moonraker_port "$d")
         if printer_busy "$port"; then warn "~/$name: Es läuft ein Druck, übersprungen. Bitte später noch einmal."; continue; fi
         svc=$(klipper_service_for "$d") || { warn "~/$name: Klipper-Dienst nicht gefunden, übersprungen"; continue; }
-        if [ "$PROBE" = 1 ]; then say "  [Probe] ~/$name: Z-Tasten wie Marlin, $svc neu starten"; continue; fi
+        if [ "$PROBE" = 1 ]; then say "  [Probe] ~/$name: Z-Tasten tippen und halten, $svc neu starten"; continue; fi
         need_sudo
         urun mkdir -p "$KHOME/3dartmaker-backup"
         urun tar czf "$KHOME/3dartmaker-backup/config-$name-zjog-$STAMP.tar.gz" -C "$d" config \
@@ -1639,7 +1639,7 @@ upgrade_zjog() {
         before=$(klipper_state "$port")
         urun cp -f "$WORK/zjog.neu" "$c/z_tasten.cfg"
         run sudo systemctl restart "$svc"
-        if klipper_wait "$port"; then ok "~/$name: Z-Tasten wie Marlin, $svc neu gestartet"
+        if klipper_wait "$port"; then ok "~/$name: Z-Tasten tippen und halten, $svc neu gestartet"
         elif [ "$before" = ready ]; then
             urun cp -f "$WORK/zjog.alt" "$c/z_tasten.cfg"
             run sudo systemctl restart "$svc"
@@ -1770,7 +1770,7 @@ upgrade_keystep() {
     done
 }
 
-hbscan_patch() {   # CONFIGORDNER [ZIELORDNER] -> 0 = Matrix Scan noch nicht wie Marlin
+hbscan_patch() {   # CONFIGORDNER [ZIELORDNER] -> 0 = Matrix Scan noch ohne rf_heatbed_scan
     python3 - "$1" "${2:-}" <<'PY'
 import os, re, sys
 src, out = sys.argv[1], sys.argv[2]
@@ -1795,17 +1795,17 @@ if None in (xmax, ype, ymax):
     sys.exit(1)
 yhome = -ype
 ytravel = ymax + yhome
-marlin_y = 290. if ytravel >= 290 else ytravel      # wie Marlin RFxxxx: RF2000 v2 290, sonst 245
+scan_y = 290. if ytravel >= 290 else ytravel        # Y-Fahrweg der RF-Firmware: RF2000 v2 290, sonst 245
 dual = bool(re.search(r'(?m)^\[extruder1\]', pc))
 xs, xe = (0. if dual else 15.), xmax - 5
-ys, ye = 30 - yhome, min(marlin_y - 5 - yhome, ymax)
+ys, ye = 30 - yhome, min(scan_y - 5 - yhome, ymax)
 f = lambda v: ("%.3f" % v).rstrip("0").rstrip(".")
 block = ("[rf_heatbed_scan]\n"
-         "# Matrix Scan wie RF-Repetier und Marlin RFxxxx (RF_HEATBED_SCAN, Display: Konfiguration > Z Kalibrierung).\n"
-         "# Raster alle 20 mm wie Marlin (X ab %s, Y ab Schalter + 30 mm). Klipper-Y = Marlin-Y - %s (Y=0 an der Bettvorderkante).\n"
+         "# Matrix Scan mit dem Messverfahren der RF-Firmware (RF_HEATBED_SCAN, Display: Konfiguration > Z Kalibrierung).\n"
+         "# Raster alle 20 mm (X ab %s, Y ab Schalter + 30 mm = Y %s, der Y-Schalter liegt bei Y -%s).\n"
          "# Abbrechen: Zurueck-Taste am Display 1 s halten.\n"
          "scan_start: %s,%s\nscan_end: %s,%s\nscan_step: 20\ncalibration_point: 100,%s\n"
-         % (f(xs), f(yhome), f(xs), f(ys), f(xe), f(ye), f(100 - yhome)))
+         % (f(xs), f(ys), f(yhome), f(xs), f(ys), f(xe), f(ye), f(100 - yhome)))
 m = re.search(r'(?ms)^\[bed_mesh\][ \t]*\n.*?(?=^\[|^#\*#|\Z)', pc)
 if m:
     body = m.group(0).rstrip("\n") + "\n\n\n"
@@ -1814,7 +1814,7 @@ else:
     i = pc.find("#*# <---")
     i = len(pc) if i < 0 else i
     pc = pc[:i].rstrip("\n") + "\n\n\n" + block + "\n" + pc[i:]
-macro = """# Matrix Scan wie RF-Repetier und Marlin RFxxxx (RF_HEATBED_SCAN, Modul rf_heatbed_scan):
+macro = """# Matrix Scan mit dem Messverfahren der RF-Firmware (RF_HEATBED_SCAN, Modul rf_heatbed_scan):
 # referenzieren, direkt zum ersten Rasterpunkt, alle 20 mm messen, Bettnetz speichern.
 # BED=60 = PLA, BED=100 = ABS (mit Duese, 10 min warten, danach Korrektur bei Drucktemperatur).
 # Ohne [rf_heatbed_scan] in der printer.cfg wie bisher mit BED_CALIBRATE.
@@ -1856,15 +1856,15 @@ upgrade_hbscan() {
         [ -f "$d/config/rf_display.cfg" ] && hbscan_patch "$d/config" && todo+=("$d")
     done
     [ ${#todo[@]} -gt 0 ] || return 0
-    head1 "Matrix Scan wie Marlin"
+    head1 "Matrix Scan mit dem Verfahren der RF-Firmware"
     local list=""; for d in "${todo[@]}"; do list+="  ~/${d##*/}\n"; done
-    ui_yesno "Matrix Scan" "Matrix Scan am Display wie bei Marlin und RF-Repetier? Er fährt nach dem Referenzieren direkt zum ersten Rasterpunkt, misst alle 20 mm in Schlangenlinie mit dem Verfahren der RF-Firmware und speichert das Bettnetz. PLA/ABS heizen wie bei Marlin auch die Düse und korrigieren am Ende bei Drucktemperatur.\n\n$list\nprinter.cfg bekommt [rf_heatbed_scan], rf_display.cfg das neue Makro. Vorher wird die Config gesichert, danach startet Klipper neu." || return 0
+    ui_yesno "Matrix Scan" "Matrix Scan am Display mit dem Verfahren der RF-Firmware? Er fährt nach dem Referenzieren direkt zum ersten Rasterpunkt, misst alle 20 mm in Schlangenlinie mit dem Verfahren der RF-Firmware und speichert das Bettnetz. PLA/ABS heizen auch die Düse und korrigieren am Ende bei Drucktemperatur.\n\n$list\nprinter.cfg bekommt [rf_heatbed_scan], rf_display.cfg das neue Makro. Vorher wird die Config gesichert, danach startet Klipper neu." || return 0
     local name c svc port before
     for d in "${todo[@]}"; do
         name=${d##*/}; c="$d/config"; port=$(moonraker_port "$d")
         if printer_busy "$port"; then warn "~/$name: Es läuft ein Druck, übersprungen. Bitte später noch einmal."; continue; fi
         svc=$(klipper_service_for "$d") || { warn "~/$name: Klipper-Dienst nicht gefunden, übersprungen"; continue; }
-        if [ "$PROBE" = 1 ]; then say "  [Probe] ~/$name: Matrix Scan wie Marlin, $svc neu starten"; continue; fi
+        if [ "$PROBE" = 1 ]; then say "  [Probe] ~/$name: Matrix Scan mit rf_heatbed_scan, $svc neu starten"; continue; fi
         need_sudo
         urun mkdir -p "$KHOME/3dartmaker-backup"
         urun tar czf "$KHOME/3dartmaker-backup/config-$name-hbscan-$STAMP.tar.gz" -C "$d" config \
@@ -1877,7 +1877,7 @@ upgrade_hbscan() {
         urun cp -f "$WORK/hbscan.neu/printer.cfg" "$c/printer.cfg"
         urun cp -f "$WORK/hbscan.neu/rf_display.cfg" "$c/rf_display.cfg"
         run sudo systemctl restart "$svc"
-        if klipper_wait "$port"; then ok "~/$name: Matrix Scan wie Marlin, $svc neu gestartet"
+        if klipper_wait "$port"; then ok "~/$name: Matrix Scan mit rf_heatbed_scan, $svc neu gestartet"
         elif [ "$before" = ready ]; then
             urun cp -f "$WORK/hbscan.alt/printer.cfg" "$c/printer.cfg"
             urun cp -f "$WORK/hbscan.alt/rf_display.cfg" "$c/rf_display.cfg"

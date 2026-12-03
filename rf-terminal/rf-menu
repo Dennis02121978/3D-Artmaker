@@ -1,0 +1,95 @@
+#!/bin/bash
+# Auswahlmenue im System Terminal. Startet nach der automatischen Anmeldung von selbst,
+# sonst mit "menue" (oder 3DArtmaker-menu). Punkt "Kommandozeile" oeffnet eine normale
+# Shell, mit exit geht es zurueck ins Menue. "Abmelden" beendet die Sitzung.
+A=$'\e[38;5;75m'; GR=$'\e[38;5;245m'; B=$'\e[1m'; R=$'\e[38;5;203m'; N=$'\e[0m'
+host=$(hostname)
+if grep -qsi raspberry /proc/device-tree/model 2>/dev/null; then dev="Raspberry Pi"; else dev="Rechner"; fi
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
+# Eintraege: Taste|Text|Befehl  (Befehl leer = Sonderfall)
+items=()
+add() { items+=("$1|$2|$3"); }
+build() {
+    items=()
+    if have 3DArtmaker-upgrade; then
+        add 1 "Alles aktualisieren (Pakete, Mainsail-Design, Klipper prüfen)" "3DArtmaker-upgrade"
+        add 2 "Nur anzeigen, was sich ändern würde" "3DArtmaker-upgrade --probe"
+    fi
+    have 3DArtmaker-install && add 3 "Installer: Config erzeugen, Pakete und Design wählen" "3DArtmaker-install"
+    if have rf-multi; then
+        add 4 "Weiteren Drucker an diesem $dev einrichten" "sudo rf-multi"
+        add 5 "Alle Drucker und ihre Anschlüsse anzeigen" "sudo rf-multi list"
+    fi
+    add 6 "IP-Adresse im Netzwerk" "hostname -I"
+    add 7 "Freier Platz auf der Speicherkarte" "df -h /"
+    add 8 "Arbeitsspeicher (RAM)" "free -h"
+    add 9 "Klipper und Moonraker: läuft alles?" "systemctl --no-pager --type=service --state=running list-units 'klipper*' 'moonraker*'"
+    add p "Eigenes Passwort ändern (sehr empfohlen)" "passwd"
+    add n "$dev neu starten" "REBOOT"
+    add k "Kommandozeile (Befehle selbst eingeben, zurück mit exit)" "SHELL"
+    add x "Abmelden" "EXIT"
+}
+
+show() {
+    printf '\e[H\e[2J\n'
+    printf '  %s3D-Artmaker Menü%s  %s·  %s (%s)%s\n\n' "$B$A" "$N" "$GR" "$host" "$(id -un)" "$N"
+    local it key text
+    for it in "${items[@]}"; do
+        key=${it%%|*}; text=${it#*|}; text=${text%%|*}
+        case $key in
+            k) printf '\n' ;;
+        esac
+        printf '   %s%s%s  %s\n' "$B$A" "$key" "$N" "$text"
+    done
+    printf '\n  %sTaste drücken, dann Enter.%s ' "$GR" "$N"
+}
+
+pause() {
+    printf '\n  %sWeiter mit Enter%s ' "$GR" "$N"
+    IFS= read -r _ || exit 0
+}
+
+run() {
+    local cmd=$1
+    case $cmd in
+        SHELL)
+            printf '\e[H\e[2J  %sKommandozeile.%s Zurück ins Menü mit %sexit%s, Menü später auch mit %smenue%s.\n\n' \
+                "$B" "$N" "$B" "$N" "$B" "$N"
+            RF_MENU_SHELL=1 bash -l
+            return ;;
+        EXIT) exit 0 ;;
+        REBOOT)
+            printf '\n  %sDen %s jetzt neu starten? Ein laufender Druck bricht dabei ab.%s\n' "$R" "$dev" "$N"
+            printf '  Zum Bestätigen %sja%s eingeben: ' "$B" "$N"
+            local a; IFS= read -r a || exit 0
+            [ "$a" = ja ] || { printf '  Abgebrochen.\n'; pause; return; }
+            cmd="sudo reboot" ;;
+    esac
+    printf '\e[H\e[2J  %s$ %s%s\n\n' "$GR" "$cmd" "$N"
+    bash -c "$cmd"
+    local rc=$?
+    [ $rc -eq 0 ] || printf '\n  %sBeendet mit Fehler (%d).%s\n' "$R" "$rc" "$N"
+    pause
+}
+
+# Aus der Kommandozeile des Menues heraus nicht verschachteln
+if [ -n "${RF_MENU_SHELL:-}" ]; then
+    echo "Du bist schon im Menü. Mit exit kommst du zurück."
+    exit 0
+fi
+
+while true; do
+    build
+    show
+    IFS= read -r choice || exit 0
+    choice=$(printf '%s' "$choice" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
+    [ -n "$choice" ] || continue
+    found=
+    for it in "${items[@]}"; do
+        key=${it%%|*}; cmd=${it##*|}
+        if [ "$choice" = "$key" ]; then found=1; run "$cmd"; break; fi
+    done
+    [ -n "$found" ] || { printf '  Unbekannte Auswahl: %s\n' "$choice"; sleep 1; }
+done

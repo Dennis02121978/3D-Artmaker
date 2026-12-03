@@ -3,7 +3,7 @@
 
   rf-autosu BENUTZER      Passwort kommt auf stdin (eine Zeile)
 
-Startet "su -l BENUTZER" in einem eigenen Pseudo-Terminal und beantwortet die
+Startet "su -l BENUTZER" (mit dem Auswahlmenue rf-menu) in einem eigenen Pseudo-Terminal und beantwortet die
 Passwortfrage selbst. su prueft das Passwort wie immer ueber PAM, hier wird nichts
 umgangen: Stimmt es nicht (z. B. weil es geaendert wurde), endet das Programm mit
 Code 3 und ohne Ausgabe, rf-login fragt dann nach Benutzer und Passwort.
@@ -13,6 +13,7 @@ Sitzung endet (dann Code 0).
 import fcntl, os, pty, re, select, signal, sys, termios, time, tty
 
 PROMPT = re.compile(rb"(Passwor[dt]|Kennwort|Password)[^\n]*:\s*$", re.I)
+MENU = "/usr/lib/rf-terminal/rf-menu"
 NOLOGIN = 3   # nicht angemeldet (Passwort falsch, keine Passwortfrage, Zeit abgelaufen)
 FAIL = re.compile(rb"(Authentication failure|Authentifizierung|incorrect password|falsches Passwort)", re.I)
 
@@ -56,6 +57,9 @@ def main():
 
     pid, fd = pty.fork()
     if pid == 0:
+        # Angemeldet startet gleich das Auswahlmenue (Abmelden dort beendet die Sitzung)
+        if os.access(MENU, os.X_OK):
+            os.execvp("su", ["su", "-l", "-c", MENU, "--", user])
         os.execvp("su", ["su", "-l", "--", user])
     winsize(tty_in, fd)
 

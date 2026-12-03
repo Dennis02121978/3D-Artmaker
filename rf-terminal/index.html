@@ -194,27 +194,10 @@
   <div class="logo"><a href="https://3d-artmaker.de" target="_blank" rel="noopener"><img src="logo.png" alt="3D-Artmaker"></a></div>
   <div class="box">
     <h1>System Terminal</h1>
-    <p>Hier gibst du Befehle direkt auf dem Drucker ein, wie per SSH.</p>
-    <p>Mit dem Standard-Zugang (<b>pi</b> / <b>raspberry</b>, beim MKS <b>mks</b> / <b>makerbase</b>) bist du sofort angemeldet.</p>
-    <p>Ist das Passwort geändert, meldest du dich mit <b>Benutzer</b> und <b>Passwort</b> an. Beim Tippen des Passworts siehst du nichts, das ist normal.</p>
-    <p>Abmelden mit <b>exit</b>. <b>root</b> ist gesperrt, nutze <b>sudo</b>.</p>
-  </div>
-  <div class="box">
-    <h1>3D-Artmaker Befehle</h1>
-    <p class="tip"><b>Klick</b> schreibt den Befehl ins Terminal, du startest ihn mit <b>Enter</b>. <b>▶</b> startet ihn sofort.</p>
-    <button type="button" class="cmd" data-cmd="3DArtmaker-upgrade"><code>3DArtmaker-upgrade</code>Alles aktualisieren: Pakete, Mainsail-Design, Klipper prüfen.<span class="run" title="Sofort starten">▶</span></button>
-    <button type="button" class="cmd" data-cmd="3DArtmaker-upgrade --probe"><code>3DArtmaker-upgrade --probe</code>Nur anzeigen, was sich ändern würde. Ändert nichts.<span class="run" title="Sofort starten">▶</span></button>
-    <button type="button" class="cmd" data-cmd="3DArtmaker-install"><code>3DArtmaker-install</code>Installer: Config erzeugen, Pakete und Design wählen.<span class="run" title="Sofort starten">▶</span></button>
-    <button type="button" class="cmd" data-cmd="sudo rf-multi"><code>sudo rf-multi</code>Weiteren Drucker an diesem Pi einrichten.<span class="run" title="Sofort starten">▶</span></button>
-    <button type="button" class="cmd" data-cmd="sudo rf-multi list"><code>sudo rf-multi list</code>Alle Drucker und ihre Anschlüsse anzeigen.<span class="run" title="Sofort starten">▶</span></button>
-  </div>
-  <div class="box">
-    <h1>System</h1>
-    <button type="button" class="cmd" data-cmd="hostname -I"><code>hostname -I</code>IP-Adresse des Druckers im Netzwerk.<span class="run" title="Sofort starten">▶</span></button>
-    <button type="button" class="cmd" data-cmd="df -h /"><code>df -h /</code>Freier Platz auf der Speicherkarte.<span class="run" title="Sofort starten">▶</span></button>
-    <button type="button" class="cmd" data-cmd="free -h"><code>free -h</code>Arbeitsspeicher (RAM): belegt und frei.<span class="run" title="Sofort starten">▶</span></button>
-    <button type="button" class="cmd" data-cmd="passwd"><code>passwd</code>Eigenes Passwort ändern. Sehr empfohlen!<span class="run" title="Sofort starten">▶</span></button>
-    <button type="button" class="cmd danger" data-cmd="sudo reboot" data-confirm="Den Raspberry Pi jetzt neu starten? Ein laufender Druck bricht dabei ab."><code>sudo reboot</code>Raspberry Pi neu starten. Nicht während eines Drucks!<span class="run" title="Sofort starten">▶</span></button>
+    <p>Hier bedienst du den Drucker direkt, wie per SSH.</p>
+    <p>Mit dem Standard-Zugang (<b>pi</b> / <b>raspberry</b>, beim MKS <b>mks</b> / <b>makerbase</b>) bist du sofort angemeldet, und rechts erscheint das <b>Menü</b>: Taste drücken (z.&nbsp;B. <b>1</b> = alles aktualisieren), dann <b>Enter</b>.</p>
+    <p>Ist das Passwort geändert, meldest du dich mit <b>Benutzer</b> und <b>Passwort</b> an und startest das Menü mit <b>menue</b>. Beim Tippen des Passworts siehst du nichts, das ist normal.</p>
+    <p>Im Menü öffnet <b>k</b> die Kommandozeile für eigene Befehle, <b>exit</b> führt zurück. <b>x</b> meldet ab. <b>root</b> ist gesperrt, nutze <b>sudo</b>.</p>
   </div>
   <a class="btn" href="/">Zurück zu Mainsail</a>
   <a class="btn ghost" href="https://3d-artmaker.de" target="_blank" rel="noopener">Forum 3d-artmaker.de</a>
@@ -227,7 +210,6 @@
     <button type="button" id="reload" title="Neue Sitzung starten">Neu verbinden</button>
   </div>
   <iframe id="tty" src="tty/" title="Terminal"></iframe>
-  <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </main>
 <script>
   document.getElementById("host").textContent = "Terminal – " + location.hostname;
@@ -235,39 +217,6 @@
   document.getElementById("reload").onclick = function () { f.src = "tty/"; f.focus(); };
   f.addEventListener("load", function () { f.focus(); });
 
-  // Befehle per Klick ins Terminal (ttyd stellt das xterm.js-Terminal als window.term bereit)
-  var toast = document.getElementById("toast"), toastTimer;
-  function say(text, warn) {
-    toast.textContent = text;
-    toast.className = "toast show" + (warn ? " warn" : "");
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { toast.className = "toast" + (warn ? " warn" : ""); }, 3200);
-  }
-  function terminal() {
-    try { return f.contentWindow.term || null; } catch (e) { return null; }
-  }
-  function currentLine(t) {
-    var b = t.buffer.active, l = b.getLine(b.baseY + b.cursorY);
-    return l ? l.translateToString(true) : "";
-  }
-  function send(t, data) {
-    if (typeof t.input === "function") t.input(data, true);
-    else t.paste(data);
-  }
-  document.querySelectorAll(".cmd").forEach(function (el) {
-    el.addEventListener("click", function (ev) {
-      var cmd = el.getAttribute("data-cmd"), run = !!ev.target.closest(".run"), t = terminal();
-      if (!t) { say("Das Terminal ist noch nicht bereit. Einen Moment, oder „Neu verbinden“.", true); return; }
-      if (/(login|Benutzer|Passwort|Password)\s*:\s*$/i.test(currentLine(t))) {
-        say("Bitte zuerst anmelden: Benutzer und Passwort eingeben, dann noch einmal klicken.", true);
-        t.focus(); return;
-      }
-      if (run && el.hasAttribute("data-confirm") && !confirm(el.getAttribute("data-confirm"))) return;
-      send(t, "\x15" + cmd + (run ? "\r" : ""));
-      t.focus();
-      say(run ? "Gestartet: " + cmd : "Eingefügt: " + cmd + "  →  mit Enter starten");
-    });
-  });
 </script>
 </body>
 </html>
