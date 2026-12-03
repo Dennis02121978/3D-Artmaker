@@ -2511,6 +2511,13 @@ do_upgrade() {
     if ! commands_ok; then
         head1 "Befehl 3DArtmaker-upgrade"
         link_commands && ok "Befehle wieder angelegt: $COMMANDS"
+    elif [ "$VERSION" != dev ] && [ "$PROBE" != 1 ] && [ "$(readlink -f "$0")" != "$LIBDIR/3dartmaker.sh" ]; then
+        # Upgrade aus einer heruntergeladenen Datei: den installierten Befehl mitziehen, wenn er aelter ist
+        local inst; inst=$(sed -n 's/^VERSION="\(.*\)"$/\1/p' "$LIBDIR/3dartmaker.sh" | head -1)
+        if [ -z "$inst" ] || dpkg --compare-versions "$VERSION" gt "$inst"; then
+            head1 "Befehl 3DArtmaker-upgrade"
+            link_commands && ok "Befehl 3DArtmaker-upgrade von ${inst:-?} auf $VERSION gebracht"
+        fi
     fi
     self_update
     LATEST_TAG=$(gh_latest "$REPO"); [ -n "$LATEST_TAG" ] || fail "Neueste Version nicht gefunden"
