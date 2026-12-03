@@ -313,12 +313,26 @@ need_sudo() {
     [ "$(id -u)" = 0 ] && return 0
     sudo -n true 2>/dev/null && return 0
     say "  Für die Installation braucht der Installer Administratorrechte (sudo)."
+    if ! { : </dev/tty; } 2>/dev/null && [ -t 0 ]; then
+        # Kein steuerndes Terminal (System-Terminal-Menue bis 1.7.35 lief per "su -c"): sudo kann
+        # dann nicht selbst fragen. Passwort hier ohne Echo lesen und ueber stdin weitergeben.
+        local pw rc
+        IFS= read -rsp "  [sudo] Passwort für $(id -un): " pw; echo
+        printf '%s\n' "$pw" | sudo -S -p "" -v 2>/dev/null; rc=$?; unset pw
+        [ "$rc" = 0 ] || fail "Ohne sudo geht es nicht (Passwort falsch?)."
+        return 0
+    fi
     sudo -v || fail "Ohne sudo geht es nicht."
 }
 
 gh_latest() {  # Repo -> Tag der neuesten Version
-    curl -fsSL --max-time 20 "https://api.github.com/repos/$1/releases/latest" 2>/dev/null \
-        | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])' 2>/dev/null
+    local t
+    t=$(curl -fsSL --max-time 20 "https://api.github.com/repos/$1/releases/latest" 2>/dev/null \
+        | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])' 2>/dev/null)
+    # Ohne API (Limit 60 Anfragen pro Stunde erreicht): Weiterleitung von releases/latest auf .../tag/vX
+    [ -n "$t" ] || t=$(curl -fsSI --max-time 20 "https://github.com/$1/releases/latest" 2>/dev/null \
+        | sed -n 's#^[Ll]ocation:.*/releases/tag/\([^[:space:]]*\).*#\1#p' | tail -1)
+    [ -n "$t" ] && echo "$t"
 }
 
 fetch() {      # URL Ziel

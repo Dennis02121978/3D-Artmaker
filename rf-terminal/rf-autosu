@@ -58,8 +58,10 @@ def main():
     pid, fd = pty.fork()
     if pid == 0:
         # Angemeldet startet gleich das Auswahlmenue (Abmelden dort beendet die Sitzung)
+        # --session-command statt -c: -c startet eine neue Sitzung ohne steuerndes Terminal,
+        # dann kann sudo im Menue nicht nach dem Passwort fragen ("conversation failed")
         if os.access(MENU, os.X_OK):
-            os.execvp("su", ["su", "-l", "-c", MENU, "--", user])
+            os.execvp("su", ["su", "-l", "--session-command", MENU, "--", user])
         os.execvp("su", ["su", "-l", "--", user])
     winsize(tty_in, fd)
 
