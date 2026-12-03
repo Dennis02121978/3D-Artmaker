@@ -37,6 +37,7 @@ import uuid
 
 SHARE = "/usr/share/rf-multi"
 CONFIGS = SHARE + "/configs"
+RFD = "3D-Artmaker-RF"       # Unterordner fuer die eigenen Include-Dateien
 UNIT_DIR = "/etc/systemd/system"
 NGINX_AVAILABLE = "/etc/nginx/sites-available"
 NGINX_ENABLED = "/etc/nginx/sites-enabled"
@@ -218,9 +219,12 @@ def make_config(home, user, name, data, template, serial, port):
         os.makedirs(os.path.join(data, sub), exist_ok=True)
 
     src = os.path.join(CONFIGS, template)
-    for fname in sorted(os.listdir(src)):
-        if not fname.endswith(".cfg"):
-            continue
+    # printer.cfg direkt in den Config-Ordner, eigene Dateien in den Unterordner 3D-Artmaker-RF
+    files = [f for f in sorted(os.listdir(src)) if f.endswith(".cfg")]
+    if os.path.isdir(os.path.join(src, RFD)):
+        os.makedirs(os.path.join(cfg, RFD), exist_ok=True)
+        files += [RFD + "/" + f for f in sorted(os.listdir(os.path.join(src, RFD))) if f.endswith(".cfg")]
+    for fname in files:
         with open(os.path.join(src, fname)) as f:
             text = f.read()
         # Pfade auf den neuen Datenordner und den echten Benutzer umstellen
@@ -233,8 +237,9 @@ def make_config(home, user, name, data, template, serial, port):
                 raise Abort("In der Vorlage %s fehlt [mcu] serial." % template)
         write(os.path.join(cfg, fname), text)
     # Vorlage ohne eigene Variablen-Datei: leere Datei fuer [save_variables]
-    if not os.path.exists(cfg + "/rf_variables.cfg"):
-        write(cfg + "/rf_variables.cfg", "")
+    vdir = cfg + "/" + RFD if os.path.isdir(cfg + "/" + RFD) else cfg
+    if not os.path.exists(vdir + "/rf_variables.cfg"):
+        write(vdir + "/rf_variables.cfg", "")
     for extra in ("OrcaSlicer_Einstellungen.md", "README.md"):
         if os.path.exists(os.path.join(src, extra)):
             shutil.copyfile(os.path.join(src, extra), os.path.join(cfg, extra))

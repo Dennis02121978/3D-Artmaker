@@ -18,6 +18,11 @@ for d in ../config/*/; do
     name=$(basename "$d")
     mkdir -p "$ROOT/usr/share/rf-multi/configs/$name"
     find "$d" -maxdepth 1 -type f \( -name '*.cfg' -o -name '*.md' \) -exec install -m 644 {} "$ROOT/usr/share/rf-multi/configs/$name/" \;
+    # eigene Dateien im Unterordner 3D-Artmaker-RF (die printer.cfg bindet sie von dort ein)
+    if [ -d "$d/3D-Artmaker-RF" ]; then
+        mkdir -p "$ROOT/usr/share/rf-multi/configs/$name/3D-Artmaker-RF"
+        find "$d/3D-Artmaker-RF" -maxdepth 1 -type f -name '*.cfg' -exec install -m 644 {} "$ROOT/usr/share/rf-multi/configs/$name/3D-Artmaker-RF/" \;
+    fi
 done
 install -m 755 packaging/postinst "$ROOT/DEBIAN/"
 sed "s/@VERSION@/$VERSION/" packaging/control > "$ROOT/DEBIAN/control"

@@ -6,7 +6,8 @@ A=$'\e[38;5;75m'; GR=$'\e[38;5;245m'; B=$'\e[1m'; R=$'\e[38;5;203m'; N=$'\e[0m'
 host=$(hostname)
 if grep -qsi raspberry /proc/device-tree/model 2>/dev/null; then dev="Raspberry Pi"; else dev="Rechner"; fi
 
-have() { command -v "$1" >/dev/null 2>&1; }
+# rf-multi liegt in /usr/sbin, das steht beim normalen Benutzer nicht im PATH (sudo findet es)
+have() { command -v "$1" >/dev/null 2>&1 || [ -x "/usr/sbin/$1" ]; }
 
 # Eintraege: Taste|Text|Befehl  (Befehl leer = Sonderfall)
 items=()

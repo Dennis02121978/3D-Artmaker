@@ -189,10 +189,11 @@ Unter `[extruder_stepper extruder1]` kommen noch die Pins deines zweiten Extrude
 - einen `filament_switch_sensor`, der dieselben Pins nutzt
 - eigene Makros mit diesen Namen: `PRINT_START`, `PRINT_END`, `T0`, `T1`, `EXTRUDER_LADEN`
 
-**4. Datei auf den Drucker laden.** Gibt es dort schon eine Datei mit diesem Namen, wird sie vorher als `.bak` gesichert:
+**4. Datei auf den Drucker laden.** Sie kommt in den Ordner `3D-Artmaker-RF` im Config-Ordner, wie alle Dateien von 3D-Artmaker. Gibt es dort schon eine Datei mit diesem Namen, wird sie vorher als `.bak` gesichert:
 
 ```bash
-cd ~/printer_data/config
+mkdir -p ~/printer_data/config/3D-Artmaker-RF
+cd ~/printer_data/config/3D-Artmaker-RF
 [ -f 2in1_hotend.cfg ] && cp 2in1_hotend.cfg 2in1_hotend.cfg.bak
 wget -O 2in1_hotend.cfg https://raw.githubusercontent.com/Dennis02121978/3D-Artmaker/8774fffaa6127eeb4bd9101de120080e8603965d/config/2in1_hotend.cfg
 cd ~
@@ -201,7 +202,7 @@ cd ~
 **5. Datei prüfen:**
 
 ```bash
-echo "b644d45514473574fa77f121dc7d8036331e89c24f9c9b230f3c624b6a27c9ce  printer_data/config/2in1_hotend.cfg" | sha256sum -c
+echo "b644d45514473574fa77f121dc7d8036331e89c24f9c9b230f3c624b6a27c9ce  printer_data/config/3D-Artmaker-RF/2in1_hotend.cfg" | sha256sum -c
 ```
 
 Am Ende der Ausgabe muss `OK` stehen. Änderst du die Datei später, passt die Prüfsumme natürlich nicht mehr.
@@ -213,7 +214,7 @@ Am Ende der Ausgabe muss `OK` stehen. Änderst du die Datei später, passt die P
 3. Füge bei den anderen `[include …]`-Zeilen diese Zeile hinzu:
 
    ```ini
-   [include 2in1_hotend.cfg]
+   [include 3D-Artmaker-RF/2in1_hotend.cfg]
    ```
 
 4. Klicke oben auf **Speichern & Neustart**.
@@ -736,6 +737,16 @@ Beim Dual können die beiden Hotends verschiedenes Filament haben, zum Beispiel 
 
 Ältere Configs rechnen die Prime Line weiter mit festen Werten. Für ein anderes Filament rechts trägst du den Durchmesser in `[extruder1]` ein oder erzeugst die Config neu.
 
+### Eigene Dateien im Ordner 3D-Artmaker-RF (ab 1.7.34)
+
+Alle Dateien von 3D-Artmaker liegen jetzt im Unterordner `3D-Artmaker-RF` des Config-Ordners: `macros.cfg`, `z_tasten.cfg`, `rf_display.cfg`, `rf_led.cfg`, `offset_test.cfg`, `klon.cfg`, beim SKIPR `2in1_hotend.cfg`, `adaptives_mesh.cfg`, `gcode_ignore.cfg` und `led_progress.cfg`. Dazu kommen die Einstellungen vom Display (`rf_variables.cfg`). Die `printer.cfg` bleibt direkt im Config-Ordner und bindet die Dateien von dort ein, zum Beispiel mit `[include 3D-Artmaker-RF/macros.cfg]`. So siehst du sofort, welche Dateien von 3D-Artmaker kommen und welche dir gehören. Die `mainsail.cfg`, `moonraker.conf` und eigene Dateien bleiben, wo sie sind.
+
+`3DArtmaker-upgrade` zieht ältere Configs um. Es fragt vorher nach und sichert die Config. Deine Werte und Einstellungen bleiben dabei unverändert. Danach startet Klipper neu. Wird Klipper nicht bereit, legt es alles wieder an den alten Ort. Neue Configs aus dem Installer, aus dem [Config Creator](https://3d-artmaker.de/config-creator.php) (ZIP) und von `rf-multi` haben den Ordner schon.
+
+Lädst du Dateien aus dem Config Creator einzeln hoch, legst du den Ordner in Mainsail unter **Maschine** mit **Neuer Ordner** an. Die `printer.cfg` kommt direkt in den Config-Ordner, alle anderen Dateien in `3D-Artmaker-RF`.
+
+Im System Terminal zeigt das Menü jetzt auch die Punkte **4** und **5** (weiteren Drucker einrichten, alle Drucker anzeigen). In 1.7.32 und 1.7.33 fehlten sie, obwohl `rf-multi` installiert war.
+
 ### System Terminal: Menü nach der Anmeldung (ab 1.7.32)
 
 Im System Terminal erscheint nach der automatischen Anmeldung (Standard-Passwort) gleich ein Menü: Taste vor dem Punkt tippen, dann **Enter**. **1** alles aktualisieren, **2** nur anzeigen, was sich ändern würde, **3** Installer, **4**/**5** weitere Drucker (`rf-multi`), **6** IP-Adresse, **7** freier Speicher, **8** Arbeitsspeicher, **9** laufen Klipper und Moonraker, **p** Passwort ändern, **n** neu starten (fragt nach), **k** Kommandozeile (zurück mit `exit`), **x** abmelden.
@@ -872,7 +883,7 @@ Kommst du nicht weiter, öffne ein [Issue auf GitHub](https://github.com/Dennis0
 sudo apt remove skipr-filament
 ```
 
-**2in1-Config:** Die wird nicht mit einem Befehl entfernt. Lösche in der `printer.cfg` die Zeile `[include 2in1_hotend.cfg]` und klicke auf **Speichern & Neustart**. Danach fehlen die Makros und Schalter wieder, dein Drucker braucht dann eine andere Config für den Betrieb.
+**2in1-Config:** Die wird nicht mit einem Befehl entfernt. Lösche in der `printer.cfg` die Zeile `[include 3D-Artmaker-RF/2in1_hotend.cfg]` (bei älteren Configs `[include 2in1_hotend.cfg]`) und klicke auf **Speichern & Neustart**. Danach fehlen die Makros und Schalter wieder, dein Drucker braucht dann eine andere Config für den Betrieb.
 
 **3D-Artmaker Firmware Updater:**
 

@@ -11,7 +11,7 @@ Aufruf: python3 tools/make_rf1000_display.py
 import os, re, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SRC = os.path.join(HERE, '..', 'config', 'RF2000v2_DualExtruder', 'rf_display.cfg')
+SRC = os.path.join(HERE, '..', 'config', 'RF2000v2_DualExtruder', '3D-Artmaker-RF', 'rf_display.cfg')
 DST = os.path.join(HERE, '..', 'config', 'rf_display_rf1000.cfg')
 
 REPL = [

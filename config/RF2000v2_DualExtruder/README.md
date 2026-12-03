@@ -10,12 +10,15 @@ Das ist die Config eines Renkforce RF2000 v2 mit zwei Extrudern und zwei Düsen,
 | Datei | Inhalt |
 |---|---|
 | `printer.cfg` | Motoren, Heizungen, Wägezelle, Notfall-Pause, Sense Offset, Bettnetz, Display |
-| `macros.cfg` | `PRINT_START`, `PRINT_END`, `PAUSE`, `RESUME`, `M600`, `T0`, `T1`, Kalibrierung, Heißmessung |
-| `z_tasten.cfg` | Z-Achse mit den Tasten Z-UP und Z-DN fahren |
-| `rf_display.cfg` | Display und Menü wie in der RF-Firmware (Repetier) |
-| `offset_test.cfg` | Testdruck `OFFSET_TEST` und `NOZZLE_OFFSET_ADJUST` für den Düsenversatz |
-| `rf_led.cfg` | RGB-Licht wie in der RF-Firmware, LED-Signale für das Firmware-Update |
+| `3D-Artmaker-RF/macros.cfg` | `PRINT_START`, `PRINT_END`, `PAUSE`, `RESUME`, `M600`, `T0`, `T1`, Kalibrierung, Heißmessung |
+| `3D-Artmaker-RF/z_tasten.cfg` | Z-Achse mit den Tasten Z-UP und Z-DN fahren |
+| `3D-Artmaker-RF/rf_display.cfg` | Display und Menü wie in der RF-Firmware (Repetier) |
+| `3D-Artmaker-RF/offset_test.cfg` | Testdruck `OFFSET_TEST` und `NOZZLE_OFFSET_ADJUST` für den Düsenversatz |
+| `3D-Artmaker-RF/rf_led.cfg` | RGB-Licht wie in der RF-Firmware, LED-Signale für das Firmware-Update |
+| `3D-Artmaker-RF/klon.cfg` | Klon-Druck: beide Hotends drucken dasselbe Teil |
 | `OrcaSlicer_Einstellungen.md` | Was du in OrcaSlicer einstellen musst |
+
+Die eigenen Dateien von 3D-Artmaker liegen im Unterordner `3D-Artmaker-RF`, die `printer.cfg` bindet sie von dort ein (`[include 3D-Artmaker-RF/…]`).
 
 Nicht enthalten sind die Dateien von Mainsail, Moonraker, KlipperScreen, Crowsnest, Sonar und Timelapse. Sie gehören zu deiner eigenen Installation und bleiben, wie sie sind.
 
@@ -31,7 +34,7 @@ Nicht enthalten sind die Dateien von Mainsail, Moonraker, KlipperScreen, Crowsne
 
 **1. Eigene Config sichern.** Lade in Mainsail unter **Maschine** deine Config-Dateien herunter.
 
-**2. Dateien hochladen.** Entpacke das ZIP und lade die Dateien in Mainsail unter **Maschine** hoch. Vorhandene Dateien mit gleichem Namen werden dabei ersetzt.
+**2. Dateien hochladen.** Entpacke das ZIP. Lade die `printer.cfg` in Mainsail unter **Maschine** hoch. Lege dort mit **Neuer Ordner** den Ordner `3D-Artmaker-RF` an und lade die Dateien aus dem Ordner `3D-Artmaker-RF` hinein. Vorhandene Dateien mit gleichem Namen werden dabei ersetzt.
 
 **3. Anschluss des Boards eintragen.** Der Eintrag in der `printer.cfg` gehört zum USB-Adapter dieses Druckers und passt bei dir nicht. Verbinde dich per SSH mit dem Drucker und gib ein:
 

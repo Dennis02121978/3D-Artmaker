@@ -896,6 +896,175 @@ if drop:
 PY
 }
 
+# ---------------------------------------------------------------- Ordner 3D-Artmaker-RF
+# Unsere Include-Dateien liegen im Unterordner 3D-Artmaker-RF des Config-Ordners, die printer.cfg
+# bleibt direkt im Config-Ordner und bindet sie mit [include 3D-Artmaker-RF/...] ein. Aeltere
+# Configs (alles direkt im Config-Ordner) zieht upgrade_rfdir um. Bis dahin arbeiten alle
+# Schritte am alten Ort: rfdir liefert den Unterordner nur, wenn es ihn gibt.
+RFD="3D-Artmaker-RF"
+rfdir() { if [ -d "$1/$RFD" ]; then echo "$1/$RFD"; else echo "$1"; fi; }   # Config-Ordner -> Ordner unserer Dateien
+rfpath() { if [ "$2" = printer.cfg ]; then echo "$1/printer.cfg"; else echo "$(rfdir "$1")/$2"; fi; }   # Config-Ordner Datei
+rfinc() { if [ -d "$1/$RFD" ]; then echo "$RFD/$2"; else echo "$2"; fi; }   # Config-Ordner Datei -> Pfad fuer [include]
+has_inc() { grep -qsE "^\[include ($RFD/)?${2//./\\.}\]" "$1"; }   # printer.cfg Datei -> 0 = eingebunden
+cfg_all() { local f; for f in "$1"/*.cfg "$1/$RFD"/*.cfg; do [ -f "$f" ] && echo "$f"; done; }   # alle .cfg beider Orte
+
+# check ORDNER          -> 0 = es gibt etwas umzuziehen
+# apply ORDNER PROTOKOLL -> umziehen, PROTOKOLL (JSON) erlaubt undo; gibt die umgezogenen Dateien aus
+# undo PROTOKOLL        -> alles wie vorher
+# Umgezogen werden unsere Dateien, die die printer.cfg direkt einbindet, und die Datei von
+# [save_variables]. Liegt dieselbe Datei schon im Unterordner, gilt die eingebundene. Alte Kopien
+# direkt im Config-Ordner, die nicht mehr eingebunden sind, aber im Unterordner liegen, fallen weg.
+rfdir_tool() {
+    as_user python3 - "$RFD" "$@" <<'PY'
+import json, os, re, sys
+RFD, cmd = sys.argv[1], sys.argv[2]
+OURS = ["macros.cfg", "offset_test.cfg", "klon.cfg", "z_tasten.cfg", "rf_display.cfg", "rf_led.cfg",
+        "2in1_hotend.cfg", "adaptives_mesh.cfg", "gcode_ignore.cfg", "led_progress.cfg"]
+VARS = ["rf_variables.cfg", "variables.cfg"]
+def rd(p):
+    with open(p, encoding="utf-8", newline="") as f:
+        return f.read()
+def wr(p, t):
+    with open(p, "w", encoding="utf-8", newline="") as f:
+        f.write(t)
+if cmd == "undo":
+    m = json.load(open(sys.argv[3], encoding="utf-8"))
+    for a, b in reversed(m["moved"]):
+        if os.path.exists(b):
+            os.replace(b, a)
+    for path, text in m["texts"].items():
+        wr(path, text)
+    for path in m.get("created", []):
+        if os.path.exists(path):
+            os.remove(path)
+    try:
+        os.rmdir(m["dir"])
+    except OSError:
+        pass
+    sys.exit(0)
+cfg = os.path.abspath(sys.argv[3]); rdir = os.path.join(cfg, RFD)
+pcp = os.path.join(cfg, "printer.cfg")
+try:
+    pc = rd(pcp)
+except (OSError, UnicodeDecodeError):
+    sys.exit(1)
+cut = pc.find("\n#*# <")
+active = pc if cut < 0 else pc[:cut]
+incs = set(x.strip() for x in re.findall(r"(?m)^\[include ([^\]]+)\][ \t]*\r?$", active))
+move = [n for n in OURS if n in incs and os.path.isfile(os.path.join(cfg, n))]
+stale = [n for n in OURS if n not in move and os.path.isfile(os.path.join(cfg, n))
+         and os.path.isfile(os.path.join(rdir, n)) and (RFD + "/" + n) in incs]
+same = lambda a, b: os.path.realpath(os.path.expanduser(a)) == os.path.realpath(b)
+SV = re.compile(r"(?ms)^\[save_variables\][ \t]*\r?\n.*?(?=^\[|\Z)")
+FN = re.compile(r"(?m)^(filename[ \t]*[:=][ \t]*)(\S*/)([^/\s]+)([ \t]*\r?)$")
+def fix_vars(text, found):
+    def sec(m):
+        def line(k):
+            pre, d, name = k.group(2), k.group(3), None
+            name = k.group(3)
+            if name in VARS and same(pre, cfg):
+                found.append(name)
+                return k.group(1) + pre + RFD + "/" + name + k.group(4)
+            if name in VARS and pre.rstrip("/").endswith("/" + RFD) and same(pre[:-len(RFD) - 1], cfg):
+                found.append("=" + name)
+            return k.group(0)
+        return FN.sub(line, m.group(0))
+    return SV.sub(sec, text)
+# Variablen-Datei: wird sie aus der printer.cfg oder einer umziehenden Datei flach eingebunden?
+found = []
+fix_vars(active, found)
+for n in move:
+    fix_vars(rd(os.path.join(cfg, n)), found)
+for n in os.listdir(rdir) if os.path.isdir(rdir) else []:
+    if n.endswith(".cfg") and n not in move:
+        # Dateien, die schon im Unterordner liegen, werden nicht geaendert: nur ihr Ziel dort zaehlt
+        f2 = []
+        try:
+            fix_vars(rd(os.path.join(rdir, n)), f2)
+        except (OSError, UnicodeDecodeError):
+            pass
+        found += [f for f in f2 if f.startswith("=")]
+vmove = sorted(set(f.lstrip("=") for f in found
+                   if os.path.isfile(os.path.join(cfg, f.lstrip("=")))
+                   and (not f.startswith("=") or not os.path.exists(os.path.join(rdir, f.lstrip("="))))))
+if cmd == "check":
+    sys.exit(0 if (move or stale) else 1)
+log = {"dir": rdir, "moved": [], "texts": {}, "created": []}
+os.makedirs(rdir, exist_ok=True)
+names = set(move)
+def fix_text(t):
+    t = fix_vars(t, [])
+    for n in names:
+        t = t.replace("[include %s]" % n, "[include %s/%s]" % (RFD, n))
+    # Kommentar in rf_display.cfg: Pfad der rf_variables.cfg
+    t = re.sub(r"(#[ \t]*filename:[ \t]*\S*/config/)(rf_variables\.cfg)", r"\g<1>" + RFD + r"/\2", t)
+    return t
+for n in move:
+    a, b = os.path.join(cfg, n), os.path.join(rdir, n)
+    if os.path.exists(b):
+        log["texts"][b] = rd(b)
+    else:
+        log["created"].append(b)
+    t = rd(a)
+    log["texts"][a] = t
+    wr(b, fix_text(t))
+    os.remove(a)
+for n in stale:
+    a = os.path.join(cfg, n)
+    log["texts"][a] = rd(a)
+    os.remove(a)
+for n in vmove:
+    a, b = os.path.join(cfg, n), os.path.join(rdir, n)
+    if os.path.exists(b):
+        continue
+    os.replace(a, b)
+    log["moved"].append([a, b])
+new = active
+for n in move:
+    new = re.sub(r"(?m)^\[include %s\]([ \t]*\r?)$" % re.escape(n), "[include %s/%s]\\1" % (RFD, n), new)
+new = fix_vars(new, [])
+if new != active:
+    log["texts"][pcp] = pc
+    wr(pcp, new + ("" if cut < 0 else pc[cut:]))
+wr(sys.argv[4], json.dumps(log))
+for n in move + vmove:
+    print(n)
+sys.exit(0)
+PY
+}
+
+upgrade_rfdir() {
+    local d todo=() list=""
+    for d in "$KHOME/printer_data" "$KHOME"/printer_*_data; do
+        [ -f "$d/config/printer.cfg" ] && rfdir_tool check "$d/config" && { todo+=("$d"); list+="  ~/${d##*/}\n"; }
+    done
+    [ ${#todo[@]} -gt 0 ] || return 0
+    head1 "Eigene Dateien in den Ordner $RFD"
+    hint "macros.cfg, rf_display.cfg, z_tasten.cfg … kommen in einen eigenen Unterordner."
+    ui_yesno "Ordner $RFD" "Die Dateien von 3D-Artmaker (macros.cfg, z_tasten.cfg, rf_display.cfg, rf_led.cfg, klon.cfg …) kommen in den Unterordner $RFD des Config-Ordners. Die printer.cfg bleibt, wo sie ist, und bindet sie von dort ein. Der Config-Ordner bleibt so übersichtlich, eigene Dateien sind klar getrennt. Deine Werte bleiben unverändert.\n\n$list\nVorher wird die Config gesichert, danach startet Klipper neu." || return 0
+    local name c svc port before log moved
+    for d in "${todo[@]}"; do
+        name=${d##*/}; c="$d/config"; port=$(moonraker_port "$d")
+        if printer_busy "$port"; then warn "~/$name: Es läuft ein Druck, übersprungen. Bitte später noch einmal."; continue; fi
+        svc=$(klipper_service_for "$d") || { warn "~/$name: Klipper-Dienst nicht gefunden, übersprungen"; continue; }
+        if [ "$PROBE" = 1 ]; then say "  [Probe] ~/$name: Dateien in den Ordner $RFD, $svc neu starten"; continue; fi
+        need_sudo
+        urun mkdir -p "$KHOME/3dartmaker-backup"
+        urun tar czf "$KHOME/3dartmaker-backup/config-$name-rfdir-$STAMP.tar.gz" -C "$d" config \
+            || { warn "~/$name: Sicherung fehlgeschlagen, nichts geändert"; continue; }
+        log="$KHOME/3dartmaker-backup/rfdir-$name-$STAMP.json"
+        before=$(klipper_state "$port")
+        moved=$(rfdir_tool apply "$c" "$log" 2>>"$LOG") || { warn "~/$name: Umzug fehlgeschlagen (siehe $LOG). Die Sicherung liegt in ~/3dartmaker-backup."; continue; }
+        run sudo systemctl restart "$svc"
+        if klipper_wait "$port"; then ok "~/$name: $(echo $moved) liegen jetzt in $RFD, $svc neu gestartet"
+        elif [ "$before" = ready ]; then
+            rfdir_tool undo "$log" 2>>"$LOG"
+            run sudo systemctl restart "$svc"
+            warn "~/$name: Klipper wurde nicht bereit, die Dateien liegen wieder am alten Ort"
+        else warn "~/$name: umgezogen. Klipper war schon vorher nicht bereit, bitte in Mainsail prüfen."; fi
+    done
+}
+
 install_generated() {
     head1 "Config einspielen (wie im Config Creator erzeugt)"
     local c="$KHOME/$TARGET_DIR/config" out="$WORK/gen" r
@@ -907,10 +1076,15 @@ install_generated() {
         fi
     fi
     chmod -R a+rX "$WORK"
-    local f; for f in $(cat "$WORK/gen.list"); do urun cp -f "$out/$f" "$c/$f"; done
+    # printer.cfg und LIESMICH.txt direkt in den Config-Ordner, alle anderen in den Unterordner
+    urun mkdir -p "$c/$RFD"
+    local f; for f in $(cat "$WORK/gen.list"); do
+        case "$f" in printer.cfg|*.txt) urun cp -f "$out/$f" "$c/$f" ;; *) urun cp -f "$out/$f" "$c/$RFD/$f" ;; esac
+    done
+    rfdir_tool apply "$c" "$WORK/rfdir-gen.json" >/dev/null 2>>"$LOG" || warn "Alte Dateien im Config-Ordner konnten nicht aufgeräumt werden (siehe $LOG)"
     zmax_strip_if_missing "$c/printer.cfg"
     klon_strip_if_missing "$c/printer.cfg"
-    ok "Eingespielt nach ~/$TARGET_DIR/config: $(tr '\n' ' ' < "$WORK/gen.list")"
+    ok "Eingespielt nach ~/$TARGET_DIR/config: printer.cfg, in $RFD: $(grep -v -e '^printer.cfg$' -e '\.txt$' "$WORK/gen.list" | tr '\n' ' ')"
     if [ "$PROBE" = 1 ]; then say "  [Probe] Eingaben gespeichert in $STATE_DIR/config-$TARGET_DIR.json"
     else sudo mkdir -p "$STATE_DIR"; sudo install -m 644 "$FORM" "$STATE_DIR/config-$TARGET_DIR.json"; fi
     CONFIG_CHANGED=1
@@ -930,10 +1104,13 @@ unpack_into_config() {   # ZIP [Unterordner]
         fi
     else src="$WORK/cfg/$sub"; fi
     [ -f "$src/printer.cfg" ] || fail "In der ZIP fehlt printer.cfg"
-    say "  Dateien: $(cd "$src" && ls | tr '\n' ' ')"
+    say "  Dateien: $(cd "$src" && ls | tr '\n' ' ')$([ -d "$src/$RFD" ] && echo "($RFD: $(cd "$src/$RFD" && ls | tr '\n' ' '))")"
     chmod -R a+rX "$WORK"
+    # ZIP ab 1.7.34: printer.cfg und Ordner 3D-Artmaker-RF; aeltere ZIPs: alles in einem Ordner
     urun cp -f "$src"/*.cfg "$c/"
+    if [ -d "$src/$RFD" ]; then urun mkdir -p "$c/$RFD"; urun cp -f "$src/$RFD"/*.cfg "$c/$RFD/"; fi
     [ -f "$src/LIESMICH.txt" ] && urun cp -f "$src/LIESMICH.txt" "$c/"
+    rfdir_tool apply "$c" "$WORK/rfdir-zip.json" >/dev/null 2>>"$LOG" || warn "Dateien konnten nicht in den Ordner $RFD (siehe $LOG)"
     fix_mcu_serial "$c/printer.cfg"
     zmax_strip_if_missing "$c/printer.cfg"
     klon_strip_if_missing "$c/printer.cfg"
@@ -968,13 +1145,13 @@ ensure_rf_display() {
     [ "$BOARD" = atmega ] || return 0
     local c="$KHOME/$TARGET_DIR/config"
     [ -f "$c/printer.cfg" ] || return 0
-    local want_led=0 have_disp=0 have_led=1
+    local want_led=0 have_disp=0 have_led=1 r; r=$(rfdir "$c")
     [ "$MODEL" != rf1000 ] && want_led=1
-    if [ -f "$c/rf_display.cfg" ] && grep -qs '^\[include rf_display.cfg\]' "$c/printer.cfg" \
-       && grep -qs 'RF_DISPLAY_SIGNAL' "$c/rf_display.cfg"; then have_disp=1; fi
+    if [ -f "$r/rf_display.cfg" ] && has_inc "$c/printer.cfg" rf_display.cfg \
+       && grep -qs 'RF_DISPLAY_SIGNAL' "$r/rf_display.cfg"; then have_disp=1; fi
     if [ "$want_led" = 1 ]; then
         have_led=0
-        if [ -f "$c/rf_led.cfg" ] && grep -qs '^\[include rf_led.cfg\]' "$c/printer.cfg" \
+        if [ -f "$r/rf_led.cfg" ] && has_inc "$c/printer.cfg" rf_led.cfg \
            && grep -qs '^\[led led\]' "$c/printer.cfg"; then have_led=1; fi
     fi
     [ "$have_disp" = 1 ] && [ "$have_led" = 1 ] && return 0
@@ -992,9 +1169,10 @@ ensure_rf_display() {
     [ "$want_led" = 1 ] && [ ! -f "$WORK/gen/rf_led.cfg" ] && { warn "Generator hat keine rf_led.cfg geliefert"; return 0; }
     backup_config
     local tmp="$WORK/printer.patched"
-    if python3 - "$c/printer.cfg" "$WORK/gen/printer.cfg" "$tmp" "$want_led" <<'PY'
+    if python3 - "$c/printer.cfg" "$WORK/gen/printer.cfg" "$tmp" "$want_led" "$(rfinc "$c" x)" <<'PY'
 import re, sys
-old, new, out, want_led = sys.argv[1:5]
+old, new, out, want_led, pre = sys.argv[1:6]
+pre = pre[:-1]          # "3D-Artmaker-RF/" oder "" (alte Config ohne Unterordner)
 O = open(old, encoding="utf-8").read().split("\n")
 N = open(new, encoding="utf-8").read().split("\n")
 def head(l): return l.strip().lower()
@@ -1008,7 +1186,10 @@ def section(lines, name):          # (von, bis) der Zeilen oder None
             return i, j
     return None
 names = ["[display]", "[save_variables]"] + (["[led led]"] if want_led == "1" else [])
-includes = ["[include rf_display.cfg]"] + (["[include rf_led.cfg]"] if want_led == "1" else [])
+includes = ["rf_display.cfg"] + (["rf_led.cfg"] if want_led == "1" else [])
+# [save_variables] aus dem Generator zeigt in den Unterordner; ohne Unterordner an den alten Ort
+if not pre:
+    N = [l.replace("/config/3D-Artmaker-RF/", "/config/") if l.startswith("filename:") else l for l in N]
 for name in names:
     s = section(N, name)
     if not s: continue
@@ -1020,15 +1201,17 @@ for name in names:
     else:
         k = next((i for i, l in enumerate(O) if l.startswith("#*# <")), len(O))
         O[k:k] = body
-for line in includes:
-    if not any(head(l) == line for l in O):
+for name in includes:
+    line = "[include %s%s]" % (pre, name)
+    if not any(re.match(r"\[include (3D-Artmaker-RF/)?%s\]\s*$" % re.escape(name), l.strip(), re.I) for l in O):
         inc = [i for i, l in enumerate(O) if l.lower().startswith("[include ")]
         O.insert(inc[-1] + 1 if inc else 0, line)
 open(out, "w", encoding="utf-8").write("\n".join(O))
 PY
     then
-        urun cp -f "$WORK/gen/rf_display.cfg" "$c/rf_display.cfg"
-        [ "$want_led" = 1 ] && urun cp -f "$WORK/gen/rf_led.cfg" "$c/rf_led.cfg"
+        if [ "$r" = "$c" ]; then sed -i 's#/config/3D-Artmaker-RF/rf_variables.cfg#/config/rf_variables.cfg#' "$WORK/gen/rf_display.cfg"; fi
+        urun cp -f "$WORK/gen/rf_display.cfg" "$r/rf_display.cfg"
+        [ "$want_led" = 1 ] && urun cp -f "$WORK/gen/rf_led.cfg" "$r/rf_led.cfg"
         urun cp -f "$tmp" "$c/printer.cfg"
         ok "rf_display.cfg$([ "$want_led" = 1 ] && echo ' und rf_led.cfg') ergänzt, printer.cfg angepasst (Sicherung in ~/3dartmaker-backup)"
         CONFIG_CHANGED=1
@@ -1153,8 +1336,8 @@ klon_module() { grep -qs 'VirtualOutputPin' "$KHOME/klipper/klippy/extras/output
 klon_strip_if_missing() {   # printer.cfg: [include klon.cfg] entfernen, solange Klipper pin: virtual nicht kennt
     [ "$PROBE" = 1 ] && return 0
     klon_module && return 0
-    grep -qs '^\[include klon.cfg\]' "$1" || return 0
-    grep -v '^\[include klon.cfg\]' "$1" > "$WORK/noklon.cfg"
+    has_inc "$1" klon.cfg || return 0
+    grep -vE "^\[include ($RFD/)?klon\.cfg\]" "$1" > "$WORK/noklon.cfg"
     chmod a+r "$WORK/noklon.cfg"; chmod a+x "$WORK"
     urun cp -f "$WORK/noklon.cfg" "$1"
     warn "Klon-Druck noch nicht eingebunden, dafür ist Klipper zu alt. Erst Firmware-Update in Mainsail ausführen, dann 3DArtmaker-upgrade."
@@ -1167,9 +1350,11 @@ zmax_patch() {   # Config-Ordner [Zielordner]
     python3 - "$1" "${2:-}" <<'PY'
 import os, re, sys
 cfg, out = sys.argv[1], sys.argv[2]
-def read(name):
+rdir = os.path.join(cfg, "3D-Artmaker-RF")
+rdir = rdir if os.path.isdir(rdir) else cfg
+def read(name, base=None):
     try:
-        with open(os.path.join(cfg, name), encoding="utf-8", newline="") as f:
+        with open(os.path.join(base or cfg, name), encoding="utf-8", newline="") as f:
             return f.read()
     except (OSError, UnicodeDecodeError):
         return ""
@@ -1208,7 +1393,7 @@ block = nl.join([
     "[rf_z_max]", "pin: ^!PH1", "seek_limit: 210", "", ""])
 write("printer.cfg", re.sub(r"(?m)^\[stepper_x\]", lambda m: block + m.group(0), printer, count=1))
 # Objekt ausgeben: bis zum Schalter statt auf eine feste Hoehe
-display = read("rf_display.cfg")
+display = read("rf_display.cfg", rdir)
 if "RF_Z_MAX_SEEK" not in display:
     nl = "\r\n" if "\r\n" in display else "\n"
     old = "    G1 Z{th.axis_maximum.z - 5} F540"
@@ -1288,16 +1473,16 @@ upgrade_zmax() {
         new="$WORK/zmax-$name"; mkdir -p "$new/neu" "$new/alt"
         zmax_patch "$c" "$new/neu" || { warn "~/$name: Config konnte nicht angepasst werden, nichts geändert"; continue; }
         before=$(klipper_state "$port")
-        for f in "$new/neu"/*.cfg; do cp "$c/${f##*/}" "$new/alt/"; done
+        for f in "$new/neu"/*.cfg; do cp "$(rfpath "$c" "${f##*/}")" "$new/alt/"; done
         chmod a+x "$WORK"; chmod -R a+rX "$new"
-        for f in "$new/neu"/*.cfg; do urun cp -f "$f" "$c/${f##*/}"; done
-        [ -f "$new/neu/rf_display.cfg" ] || grep -qs RF_Z_MAX_SEEK "$c/rf_display.cfg" \
+        for f in "$new/neu"/*.cfg; do urun cp -f "$f" "$(rfpath "$c" "${f##*/}")"; done
+        [ -f "$new/neu/rf_display.cfg" ] || grep -qs RF_Z_MAX_SEEK "$(rfpath "$c" rf_display.cfg)" \
             || warn "~/$name: \"Objekt ausgeben\" nicht angepasst (eigenes Makro). Der Endstop schützt trotzdem."
         run sudo systemctl restart "$svc"
         if klipper_wait "$port"; then
             ok "~/$name: Z-Max-Endstop eingetragen, $svc neu gestartet"
         elif [ "$before" = ready ]; then
-            for f in "$new/alt"/*.cfg; do urun cp -f "$f" "$c/${f##*/}"; done
+            for f in "$new/alt"/*.cfg; do urun cp -f "$f" "$(rfpath "$c" "${f##*/}")"; done
             run sudo systemctl restart "$svc"
             warn "~/$name: Klipper wurde nicht bereit, die alte Config ist wieder eingespielt (siehe klippy.log)"
             continue
@@ -1311,8 +1496,8 @@ upgrade_zmax() {
 # ---------------------------------------------------------------- Makro OBJEKT_AUSGEBEN
 # "Objekt ausgeben" als Knopf in Mainsail. Wird nur an eine vorhandene rf_display.cfg angehaengt.
 output_macro_missing() {   # Config-Ordner
-    grep -qs '^\[gcode_macro _RF_OUTPUT_OBJECT\]' "$1/rf_display.cfg" \
-        && ! grep -qsi '^\[gcode_macro OBJEKT_AUSGEBEN\]' "$1"/*.cfg
+    grep -qs '^\[gcode_macro _RF_OUTPUT_OBJECT\]' "$(rfpath "$1" rf_display.cfg)" \
+        && ! grep -qsi '^\[gcode_macro OBJEKT_AUSGEBEN\]' "$1"/*.cfg "$1/$RFD"/*.cfg
 }
 
 output_macro_block() {
@@ -1340,7 +1525,7 @@ upgrade_output_macro() {
     head1 "Makro OBJEKT_AUSGEBEN"
     local list=""; for d in "${todo[@]}"; do list+="  ~/${d##*/}\n"; done
     ui_yesno "Objekt ausgeben" "\"Objekt ausgeben\" als Makro-Knopf in Mainsail anlegen?\n\n$list\nDas Makro wird an die rf_display.cfg angehängt, danach startet Klipper neu." || return 0
-    local name c svc port before
+    local name c r svc port before
     for d in "${todo[@]}"; do
         name=${d##*/}; c="$d/config"; port=$(moonraker_port "$d")
         if printer_busy "$port"; then warn "~/$name: Es läuft ein Druck, übersprungen. Bitte später noch einmal."; continue; fi
@@ -1350,15 +1535,16 @@ upgrade_output_macro() {
         urun mkdir -p "$KHOME/3dartmaker-backup"
         urun tar czf "$KHOME/3dartmaker-backup/config-$name-makro-$STAMP.tar.gz" -C "$d" config \
             || { warn "~/$name: Sicherung fehlgeschlagen, nichts geändert"; continue; }
-        cp "$c/rf_display.cfg" "$WORK/rf_display.alt" || continue
+        r=$(rfdir "$c")
+        cp "$r/rf_display.cfg" "$WORK/rf_display.alt" || continue
         { cat "$WORK/rf_display.alt"; output_macro_block; } > "$WORK/rf_display.neu"
         chmod a+x "$WORK"; chmod a+r "$WORK/rf_display.alt" "$WORK/rf_display.neu"
         before=$(klipper_state "$port")
-        urun cp -f "$WORK/rf_display.neu" "$c/rf_display.cfg"
+        urun cp -f "$WORK/rf_display.neu" "$r/rf_display.cfg"
         run sudo systemctl restart "$svc"
         if klipper_wait "$port"; then ok "~/$name: Makro OBJEKT_AUSGEBEN angelegt (Mainsail neu laden)"
         elif [ "$before" = ready ]; then
-            urun cp -f "$WORK/rf_display.alt" "$c/rf_display.cfg"
+            urun cp -f "$WORK/rf_display.alt" "$r/rf_display.cfg"
             run sudo systemctl restart "$svc"
             warn "~/$name: Klipper wurde nicht bereit, die alte rf_display.cfg ist wieder eingespielt"
         else warn "~/$name: Makro angehängt. Klipper war schon vorher nicht bereit, bitte in Mainsail prüfen."; fi
@@ -1496,13 +1682,15 @@ m600_patch() {   # Config-Ordner [Zieldatei] -> 0 = muss geaendert werden
     python3 - "$1" "${2:-}" <<'PY'
 import os, re, sys
 cfg, out = sys.argv[1], sys.argv[2]
-def read(name):
+rdir = os.path.join(cfg, "3D-Artmaker-RF")
+rdir = rdir if os.path.isdir(rdir) else cfg
+def read(name, base=None):
     try:
-        with open(os.path.join(cfg, name), encoding="utf-8", newline="") as f:
+        with open(os.path.join(base or cfg, name), encoding="utf-8", newline="") as f:
             return f.read()
     except (OSError, UnicodeDecodeError):
         return ""
-text = read("macros.cfg")
+text = read("macros.cfg", rdir)
 nl = "\r\n" if "\r\n" in text else "\n"
 t = text.replace("\r\n", "\n")
 pat = re.compile(r"(?ms)^\[gcode_macro M600\][ \t]*\n(?:(?!^\[).)*?^[ \t]*RESPOND MSG=\"M600: Filamentwechsel\. Wechseln Sie das Filament, und rufen Sie dann RESUME auf\.\"[ \t]*\n")
@@ -1547,13 +1735,13 @@ PY
 upgrade_m600() {
     local d todo=()
     for d in "$KHOME/printer_data" "$KHOME"/printer_*_data; do
-        [ -f "$d/config/macros.cfg" ] && m600_patch "$d/config" && todo+=("$d")
+        [ -f "$(rfpath "$d/config" macros.cfg)" ] && m600_patch "$d/config" && todo+=("$d")
     done
     [ ${#todo[@]} -gt 0 ] || return 0
     head1 "Makro M600 (Filamentwechsel)"
     local list=""; for d in "${todo[@]}"; do list+="  ~/${d##*/}\n"; done
     ui_yesno "Filamentwechsel M600" "Neues M600 einspielen? Das alte parkte über dem Druckteil, zog 5 mm zu viel zurück und nach 10 Minuten gingen Heizung und Motoren aus. Das neue parkt links bei Bett vorne, hebt Z um 10 mm und lässt die Düse 30 Minuten heiß.\n\n$list\nIn Orca beim Single Hotend: Farbwechsel-G-Code M600. Vorher wird die Config gesichert, danach startet Klipper neu." || return 0
-    local name c svc port before
+    local name c r svc port before
     for d in "${todo[@]}"; do
         name=${d##*/}; c="$d/config"; port=$(moonraker_port "$d")
         if printer_busy "$port"; then warn "~/$name: Es läuft ein Druck, übersprungen. Bitte später noch einmal."; continue; fi
@@ -1563,15 +1751,16 @@ upgrade_m600() {
         urun mkdir -p "$KHOME/3dartmaker-backup"
         urun tar czf "$KHOME/3dartmaker-backup/config-$name-m600-$STAMP.tar.gz" -C "$d" config \
             || { warn "~/$name: Sicherung fehlgeschlagen, nichts geändert"; continue; }
-        cp "$c/macros.cfg" "$WORK/m600.alt" || continue
+        r=$(rfdir "$c")
+        cp "$r/macros.cfg" "$WORK/m600.alt" || continue
         m600_patch "$c" "$WORK/m600.neu" || { warn "~/$name: Makro konnte nicht ersetzt werden, nichts geändert"; continue; }
         chmod a+x "$WORK"; chmod a+r "$WORK/m600.alt" "$WORK/m600.neu"
         before=$(klipper_state "$port")
-        urun cp -f "$WORK/m600.neu" "$c/macros.cfg"
+        urun cp -f "$WORK/m600.neu" "$r/macros.cfg"
         run sudo systemctl restart "$svc"
         if klipper_wait "$port"; then ok "~/$name: neues M600, $svc neu gestartet"
         elif [ "$before" = ready ]; then
-            urun cp -f "$WORK/m600.alt" "$c/macros.cfg"
+            urun cp -f "$WORK/m600.alt" "$r/macros.cfg"
             run sudo systemctl restart "$svc"
             warn "~/$name: Klipper wurde nicht bereit, die alte macros.cfg ist wieder eingespielt"
         else warn "~/$name: geändert. Klipper war schon vorher nicht bereit, bitte in Mainsail prüfen."; fi
@@ -1617,13 +1806,13 @@ PY
 upgrade_zjog() {
     local d todo=()
     for d in "$KHOME/printer_data" "$KHOME"/printer_*_data; do
-        [ -f "$d/config/z_tasten.cfg" ] && zjog_patch "$d/config/z_tasten.cfg" && todo+=("$d")
+        [ -f "$(rfpath "$d/config" z_tasten.cfg)" ] && zjog_patch "$(rfpath "$d/config" z_tasten.cfg)" && todo+=("$d")
     done
     [ ${#todo[@]} -gt 0 ] || return 0
     head1 "Z-Tasten: kurz tippen und halten"
     local list=""; for d in "${todo[@]}"; do list+="  ~/${d##*/}\n"; done
     ui_yesno "Z-Tasten" "Z-Tasten wie in der RF-Firmware einstellen? Kurz tippen fährt dann 0,01 mm, länger als 0,25 s halten fährt das Bett mit 9 mm/s, bis du loslässt. Bisher fuhr ein kurzer Druck 0,03 mm und erst nach 2 Sekunden Halten fuhr das Bett durchgehend.\n\n$list\nVorher wird die Config gesichert, danach startet Klipper neu." || return 0
-    local name c svc port before
+    local name c r svc port before
     for d in "${todo[@]}"; do
         name=${d##*/}; c="$d/config"; port=$(moonraker_port "$d")
         if printer_busy "$port"; then warn "~/$name: Es läuft ein Druck, übersprungen. Bitte später noch einmal."; continue; fi
@@ -1633,15 +1822,16 @@ upgrade_zjog() {
         urun mkdir -p "$KHOME/3dartmaker-backup"
         urun tar czf "$KHOME/3dartmaker-backup/config-$name-zjog-$STAMP.tar.gz" -C "$d" config \
             || { warn "~/$name: Sicherung fehlgeschlagen, nichts geändert"; continue; }
-        cp "$c/z_tasten.cfg" "$WORK/zjog.alt" || continue
-        zjog_patch "$c/z_tasten.cfg" "$WORK/zjog.neu" || { warn "~/$name: Config konnte nicht angepasst werden, nichts geändert"; continue; }
+        r=$(rfdir "$c")
+        cp "$r/z_tasten.cfg" "$WORK/zjog.alt" || continue
+        zjog_patch "$r/z_tasten.cfg" "$WORK/zjog.neu" || { warn "~/$name: Config konnte nicht angepasst werden, nichts geändert"; continue; }
         chmod a+x "$WORK"; chmod a+r "$WORK/zjog.alt" "$WORK/zjog.neu"
         before=$(klipper_state "$port")
-        urun cp -f "$WORK/zjog.neu" "$c/z_tasten.cfg"
+        urun cp -f "$WORK/zjog.neu" "$r/z_tasten.cfg"
         run sudo systemctl restart "$svc"
         if klipper_wait "$port"; then ok "~/$name: Z-Tasten tippen und halten, $svc neu gestartet"
         elif [ "$before" = ready ]; then
-            urun cp -f "$WORK/zjog.alt" "$c/z_tasten.cfg"
+            urun cp -f "$WORK/zjog.alt" "$r/z_tasten.cfg"
             run sudo systemctl restart "$svc"
             warn "~/$name: Klipper wurde nicht bereit, die alte z_tasten.cfg ist wieder eingespielt"
         else warn "~/$name: geändert. Klipper war schon vorher nicht bereit, bitte in Mainsail prüfen."; fi
@@ -1677,13 +1867,13 @@ upgrade_scroll() {
     [ "$FORK" = 1 ] || return 0
     local d todo=()
     for d in "$KHOME/printer_data" "$KHOME"/printer_*_data; do
-        [ -f "$d/config/rf_display.cfg" ] && scroll_patch "$d/config/rf_display.cfg" && todo+=("$d")
+        [ -f "$(rfpath "$d/config" rf_display.cfg)" ] && scroll_patch "$(rfpath "$d/config" rf_display.cfg)" && todo+=("$d")
     done
     [ ${#todo[@]} -gt 0 ] || return 0
     head1 "Lauftext am Display"
     local list=""; for d in "${todo[@]}"; do list+="  ~/${d##*/}\n"; done
     ui_yesno "Lauftext" "Lange Texte am Display durchlaufen lassen? Die Statuszeile (z. B. M117-Meldungen) und der Dateiname laufen dann durch, statt abgeschnitten zu werden. Lange Menüpunkte laufen mit dem aktuellen RF-Klipper schon von selbst.\n\n$list\nVorher wird die Config gesichert, danach startet Klipper neu." || return 0
-    local name c svc port before
+    local name c r svc port before
     for d in "${todo[@]}"; do
         name=${d##*/}; c="$d/config"; port=$(moonraker_port "$d")
         if printer_busy "$port"; then warn "~/$name: Es läuft ein Druck, übersprungen. Bitte später noch einmal."; continue; fi
@@ -1693,15 +1883,16 @@ upgrade_scroll() {
         urun mkdir -p "$KHOME/3dartmaker-backup"
         urun tar czf "$KHOME/3dartmaker-backup/config-$name-scroll-$STAMP.tar.gz" -C "$d" config \
             || { warn "~/$name: Sicherung fehlgeschlagen, nichts geändert"; continue; }
-        cp "$c/rf_display.cfg" "$WORK/scroll.alt" || continue
-        scroll_patch "$c/rf_display.cfg" "$WORK/scroll.neu" || { warn "~/$name: Config konnte nicht angepasst werden, nichts geändert"; continue; }
+        r=$(rfdir "$c")
+        cp "$r/rf_display.cfg" "$WORK/scroll.alt" || continue
+        scroll_patch "$r/rf_display.cfg" "$WORK/scroll.neu" || { warn "~/$name: Config konnte nicht angepasst werden, nichts geändert"; continue; }
         chmod a+x "$WORK"; chmod a+r "$WORK/scroll.alt" "$WORK/scroll.neu"
         before=$(klipper_state "$port")
-        urun cp -f "$WORK/scroll.neu" "$c/rf_display.cfg"
+        urun cp -f "$WORK/scroll.neu" "$r/rf_display.cfg"
         run sudo systemctl restart "$svc"
         if klipper_wait "$port"; then ok "~/$name: Lauftext am Display, $svc neu gestartet"
         elif [ "$before" = ready ]; then
-            urun cp -f "$WORK/scroll.alt" "$c/rf_display.cfg"
+            urun cp -f "$WORK/scroll.alt" "$r/rf_display.cfg"
             run sudo systemctl restart "$svc"
             warn "~/$name: Klipper wurde nicht bereit, die alte rf_display.cfg ist wieder eingespielt"
         else warn "~/$name: geändert. Klipper war schon vorher nicht bereit, bitte in Mainsail prüfen."; fi
@@ -1739,13 +1930,13 @@ upgrade_keystep() {
     grep -qs key_repeat_delay "$KHOME/klipper/klippy/extras/display/menu_keys.py" || return 0
     local d todo=()
     for d in "$KHOME/printer_data" "$KHOME"/printer_*_data; do
-        [ -f "$d/config/rf_display.cfg" ] && keystep_patch "$d/config/rf_display.cfg" && todo+=("$d")
+        [ -f "$(rfpath "$d/config" rf_display.cfg)" ] && keystep_patch "$(rfpath "$d/config" rf_display.cfg)" && todo+=("$d")
     done
     [ ${#todo[@]} -gt 0 ] || return 0
     head1 "Temperatur am Display"
     local list=""; for d in "${todo[@]}"; do list+="  ~/${d##*/}\n"; done
     ui_yesno "Temperatur am Display" "Temperaturen und Lüfter am Display in 1er-Schritten ändern? Hältst du die Taste hoch oder runter, kommen erst 5 einzelne Schritte, danach geht es in 5er-Schritten weiter.\n\n$list\nVorher wird die Config gesichert, danach startet Klipper neu." || return 0
-    local name c svc port before
+    local name c r svc port before
     for d in "${todo[@]}"; do
         name=${d##*/}; c="$d/config"; port=$(moonraker_port "$d")
         if printer_busy "$port"; then warn "~/$name: Es läuft ein Druck, übersprungen. Bitte später noch einmal."; continue; fi
@@ -1755,15 +1946,16 @@ upgrade_keystep() {
         urun mkdir -p "$KHOME/3dartmaker-backup"
         urun tar czf "$KHOME/3dartmaker-backup/config-$name-keystep-$STAMP.tar.gz" -C "$d" config \
             || { warn "~/$name: Sicherung fehlgeschlagen, nichts geändert"; continue; }
-        cp "$c/rf_display.cfg" "$WORK/keystep.alt" || continue
-        keystep_patch "$c/rf_display.cfg" "$WORK/keystep.neu" || { warn "~/$name: Config konnte nicht angepasst werden, nichts geändert"; continue; }
+        r=$(rfdir "$c")
+        cp "$r/rf_display.cfg" "$WORK/keystep.alt" || continue
+        keystep_patch "$r/rf_display.cfg" "$WORK/keystep.neu" || { warn "~/$name: Config konnte nicht angepasst werden, nichts geändert"; continue; }
         chmod a+x "$WORK"; chmod a+r "$WORK/keystep.alt" "$WORK/keystep.neu"
         before=$(klipper_state "$port")
-        urun cp -f "$WORK/keystep.neu" "$c/rf_display.cfg"
+        urun cp -f "$WORK/keystep.neu" "$r/rf_display.cfg"
         run sudo systemctl restart "$svc"
         if klipper_wait "$port"; then ok "~/$name: Temperatur am Display in 1er-Schritten, $svc neu gestartet"
         elif [ "$before" = ready ]; then
-            urun cp -f "$WORK/keystep.alt" "$c/rf_display.cfg"
+            urun cp -f "$WORK/keystep.alt" "$r/rf_display.cfg"
             run sudo systemctl restart "$svc"
             warn "~/$name: Klipper wurde nicht bereit, die alte rf_display.cfg ist wieder eingespielt"
         else warn "~/$name: geändert. Klipper war schon vorher nicht bereit, bitte in Mainsail prüfen."; fi
@@ -1774,8 +1966,10 @@ hbscan_patch() {   # CONFIGORDNER [ZIELORDNER] -> 0 = Matrix Scan noch ohne rf_h
     python3 - "$1" "${2:-}" <<'PY'
 import os, re, sys
 src, out = sys.argv[1], sys.argv[2]
+rdir = os.path.join(src, "3D-Artmaker-RF")
+rdir = rdir if os.path.isdir(rdir) else src
 def rd(n):
-    with open(os.path.join(src, n), encoding="utf-8", newline="") as f:
+    with open(os.path.join(src if n == "printer.cfg" else rdir, n), encoding="utf-8", newline="") as f:
         return f.read()
 try:
     pc, disp = rd("printer.cfg"), rd("rf_display.cfg")
@@ -1853,13 +2047,13 @@ upgrade_hbscan() {
     [ -f "$KHOME/klipper/klippy/extras/rf_heatbed_scan.py" ] || return 0
     local d todo=()
     for d in "$KHOME/printer_data" "$KHOME"/printer_*_data; do
-        [ -f "$d/config/rf_display.cfg" ] && hbscan_patch "$d/config" && todo+=("$d")
+        [ -f "$(rfpath "$d/config" rf_display.cfg)" ] && hbscan_patch "$d/config" && todo+=("$d")
     done
     [ ${#todo[@]} -gt 0 ] || return 0
     head1 "Matrix Scan mit dem Verfahren der RF-Firmware"
     local list=""; for d in "${todo[@]}"; do list+="  ~/${d##*/}\n"; done
     ui_yesno "Matrix Scan" "Matrix Scan am Display mit dem Verfahren der RF-Firmware? Er fährt nach dem Referenzieren direkt zum ersten Rasterpunkt, misst alle 20 mm in Schlangenlinie mit dem Verfahren der RF-Firmware und speichert das Bettnetz. PLA/ABS heizen auch die Düse und korrigieren am Ende bei Drucktemperatur.\n\n$list\nprinter.cfg bekommt [rf_heatbed_scan], rf_display.cfg das neue Makro. Vorher wird die Config gesichert, danach startet Klipper neu." || return 0
-    local name c svc port before
+    local name c r svc port before
     for d in "${todo[@]}"; do
         name=${d##*/}; c="$d/config"; port=$(moonraker_port "$d")
         if printer_busy "$port"; then warn "~/$name: Es läuft ein Druck, übersprungen. Bitte später noch einmal."; continue; fi
@@ -1870,17 +2064,18 @@ upgrade_hbscan() {
         urun tar czf "$KHOME/3dartmaker-backup/config-$name-hbscan-$STAMP.tar.gz" -C "$d" config \
             || { warn "~/$name: Sicherung fehlgeschlagen, nichts geändert"; continue; }
         mkdir -p "$WORK/hbscan.alt" "$WORK/hbscan.neu"
-        cp "$c/printer.cfg" "$c/rf_display.cfg" "$WORK/hbscan.alt/" || continue
+        r=$(rfdir "$c")
+        cp "$c/printer.cfg" "$r/rf_display.cfg" "$WORK/hbscan.alt/" || continue
         hbscan_patch "$c" "$WORK/hbscan.neu" || { warn "~/$name: Config konnte nicht angepasst werden, nichts geändert"; continue; }
         chmod a+x "$WORK" "$WORK/hbscan.alt" "$WORK/hbscan.neu"; chmod a+r "$WORK"/hbscan.alt/* "$WORK"/hbscan.neu/*
         before=$(klipper_state "$port")
         urun cp -f "$WORK/hbscan.neu/printer.cfg" "$c/printer.cfg"
-        urun cp -f "$WORK/hbscan.neu/rf_display.cfg" "$c/rf_display.cfg"
+        urun cp -f "$WORK/hbscan.neu/rf_display.cfg" "$r/rf_display.cfg"
         run sudo systemctl restart "$svc"
         if klipper_wait "$port"; then ok "~/$name: Matrix Scan mit rf_heatbed_scan, $svc neu gestartet"
         elif [ "$before" = ready ]; then
             urun cp -f "$WORK/hbscan.alt/printer.cfg" "$c/printer.cfg"
-            urun cp -f "$WORK/hbscan.alt/rf_display.cfg" "$c/rf_display.cfg"
+            urun cp -f "$WORK/hbscan.alt/rf_display.cfg" "$r/rf_display.cfg"
             run sudo systemctl restart "$svc"
             warn "~/$name: Klipper wurde nicht bereit, die alte Config ist wieder eingespielt"
         else warn "~/$name: geändert. Klipper war schon vorher nicht bereit, bitte in Mainsail prüfen."; fi
@@ -1934,8 +2129,8 @@ klon_needed() {   # Datenordner -> 0 = Dual mit [gcode_macro T1], aber noch ohne
     [ -f "$c/printer.cfg" ] || return 1
     grep -qs '^\[extruder1\]' "$c/printer.cfg" || return 1
     klon_differs "$c/printer.cfg" && return 1
-    grep -qs '^\[include klon.cfg\]' "$c/printer.cfg" && return 1
-    grep -qs '^\[gcode_macro T1\]' "$c"/*.cfg || return 1
+    has_inc "$c/printer.cfg" klon.cfg && return 1
+    grep -qs '^\[gcode_macro T1\]' "$c"/*.cfg "$c/$RFD"/*.cfg || return 1
     return 0
 }
 
@@ -1952,10 +2147,10 @@ upgrade_klon() {
         return 0
     fi
     local list=""; for d in "${todo[@]}"; do list+="  ~/${d##*/}\n"; done
-    ui_yesno "Klon-Druck" "Klon-Druck einrichten? Beide Hotends drucken dann gleichzeitig dasselbe Teil, so entstehen zwei gleiche Teile. Eingeschaltet wird er in Mainsail unter „Sonstiges“ mit dem Schalter „Klon Druck“ oder im Start-G-Code mit KLON_DRUCK EIN=1.\n\n$list\nDazu kommt die Datei klon.cfg in den Config-Ordner und eine Zeile [include klon.cfg] in die printer.cfg. Vorher wird die Config gesichert, danach startet Klipper neu." || return 0
+    ui_yesno "Klon-Druck" "Klon-Druck einrichten? Beide Hotends drucken dann gleichzeitig dasselbe Teil, so entstehen zwei gleiche Teile. Eingeschaltet wird er in Mainsail unter „Sonstiges“ mit dem Schalter „Klon Druck“ oder im Start-G-Code mit KLON_DRUCK EIN=1.\n\n$list\nDazu kommt die Datei klon.cfg in den Ordner $RFD und eine Zeile [include $RFD/klon.cfg] in die printer.cfg. Vorher wird die Config gesichert, danach startet Klipper neu." || return 0
     prepare_generator
     gen static klon "$WORK/klon.cfg" >/dev/null 2>>"$LOG" || { warn "klon.cfg konnte nicht erzeugt werden"; return 0; }
-    local name c svc port before
+    local name c r svc port before
     for d in "${todo[@]}"; do
         name=${d##*/}; c="$d/config"; port=$(moonraker_port "$d")
         if printer_busy "$port"; then warn "~/$name: Es läuft ein Druck, übersprungen. Bitte später noch einmal."; continue; fi
@@ -1965,22 +2160,23 @@ upgrade_klon() {
         urun mkdir -p "$KHOME/3dartmaker-backup"
         urun tar czf "$KHOME/3dartmaker-backup/config-$name-klon-$STAMP.tar.gz" -C "$d" config \
             || { warn "~/$name: Sicherung fehlgeschlagen, nichts geändert"; continue; }
+        r=$(rfdir "$c")
         cp "$c/printer.cfg" "$WORK/klon.alt" || continue
-        if grep -q '^\[include offset_test.cfg\]' "$WORK/klon.alt"; then
-            sed 's/^\[include offset_test.cfg\]$/[include offset_test.cfg]\n[include klon.cfg]/' "$WORK/klon.alt" > "$WORK/klon.neu"
+        if has_inc "$WORK/klon.alt" offset_test.cfg; then
+            sed -E "s#^(\[include ($RFD/)?offset_test\.cfg\])[[:space:]]*\$#\1\n[include $(rfinc "$c" klon.cfg)]#" "$WORK/klon.alt" > "$WORK/klon.neu"
         else
-            sed 's/^\[include macros.cfg\]$/[include macros.cfg]\n[include klon.cfg]/' "$WORK/klon.alt" > "$WORK/klon.neu"
+            sed -E "s#^(\[include ($RFD/)?macros\.cfg\])[[:space:]]*\$#\1\n[include $(rfinc "$c" klon.cfg)]#" "$WORK/klon.alt" > "$WORK/klon.neu"
         fi
-        grep -q '^\[include klon.cfg\]' "$WORK/klon.neu" || { warn "~/$name: keine passende [include]-Zeile gefunden, nichts geändert"; continue; }
+        has_inc "$WORK/klon.neu" klon.cfg || { warn "~/$name: keine passende [include]-Zeile gefunden, nichts geändert"; continue; }
         chmod a+x "$WORK"; chmod a+r "$WORK/klon.alt" "$WORK/klon.neu" "$WORK/klon.cfg"
         before=$(klipper_state "$port")
-        urun cp -f "$WORK/klon.cfg" "$c/klon.cfg"
+        urun cp -f "$WORK/klon.cfg" "$r/klon.cfg"
         urun cp -f "$WORK/klon.neu" "$c/printer.cfg"
         run sudo systemctl restart "$svc"
         if klipper_wait "$port"; then ok "~/$name: Klon-Druck eingerichtet, $svc neu gestartet"
         elif [ "$before" = ready ]; then
             urun cp -f "$WORK/klon.alt" "$c/printer.cfg"
-            urun rm -f "$c/klon.cfg"
+            urun rm -f "$r/klon.cfg"
             run sudo systemctl restart "$svc"
             warn "~/$name: Klipper wurde nicht bereit, die alte printer.cfg ist wieder eingespielt"
         else warn "~/$name: geändert. Klipper war schon vorher nicht bereit, bitte in Mainsail prüfen."; fi
@@ -1994,13 +2190,13 @@ upgrade_klon() {
 # umbenannt, das geht in Klipper nicht: gleichnamige Abschnitte werden zusammengelegt.)
 zofs_macros_file() {   # Datenordner -> Datei mit [gcode_macro PRINT_START] und PRINT_END (genau eine)
     local f files=()
-    for f in "$1"/config/*.cfg; do
+    for f in "$1"/config/*.cfg "$1/config/$RFD"/*.cfg; do
         grep -qs '^\[gcode_macro PRINT_START\]' "$f" && grep -qs '^\[gcode_macro PRINT_END\]' "$f" && files+=("$f")
     done
     [ ${#files[@]} -eq 1 ] && echo "${files[0]}"
 }
 zofs_needed() {   # Datenordner -> 0 = z_tasten.cfg neue Art, Z-Offset fehlt noch
-    local c="$1/config" m
+    local c m; c=$(rfdir "$1/config")
     [ -f "$c/z_tasten.cfg" ] || return 1
     grep -qs '_Z_JOG_START' "$c/z_tasten.cfg" || return 1
     m=$(zofs_macros_file "$1") || return 1
@@ -2049,9 +2245,9 @@ upgrade_zofs() {
     gen static z_tasten "$WORK/zt.static" >/dev/null 2>>"$LOG" || { warn "z_tasten.cfg konnte nicht erzeugt werden"; return 0; }
     sed -n '/^# ---------------- Z-Offset aus dem Druck speichern/,$p' "$WORK/zt.static" > "$WORK/zt.block"
     grep -q '_Z_OFS_END\]' "$WORK/zt.block" || { warn "Z-Offset-Teil nicht gefunden, nichts geändert"; return 0; }
-    local name c svc port before disp m rc
+    local name c r svc port before disp m rc
     for d in "${todo[@]}"; do
-        name=${d##*/}; c="$d/config"; port=$(moonraker_port "$d"); m=$(zofs_macros_file "$d")
+        name=${d##*/}; c="$d/config"; r=$(rfdir "$c"); port=$(moonraker_port "$d"); m=$(zofs_macros_file "$d")
         if printer_busy "$port"; then warn "~/$name: Es läuft ein Druck, übersprungen. Bitte später noch einmal."; continue; fi
         svc=$(klipper_service_for "$d") || { warn "~/$name: Klipper-Dienst nicht gefunden, übersprungen"; continue; }
         if [ "$PROBE" = 1 ]; then say "  [Probe] ~/$name: Z-Tasten und Z-Offset erneuern (${m##*/}), $svc neu starten"; continue; fi
@@ -2060,7 +2256,7 @@ upgrade_zofs() {
         urun tar czf "$KHOME/3dartmaker-backup/config-$name-zofs-$STAMP.tar.gz" -C "$d" config \
             || { warn "~/$name: Sicherung fehlgeschlagen, nichts geändert"; continue; }
         # z_tasten.cfg: alten Z-Offset-Teil von 1.7.28 weg (falls da), Grenze, neuer Teil
-        cp "$c/z_tasten.cfg" "$WORK/zo.alt" || continue
+        cp "$r/z_tasten.cfg" "$WORK/zo.alt" || continue
         sed '/^# ---------------- Z-Offset aus dem Druck speichern/,$d' "$WORK/zo.alt" \
             | sed 's/^\([[:space:]]*\){% set low = printer.toolhead.axis_minimum.z %}[[:space:]]*$/\1{% set low = [printer.toolhead.axis_minimum.z, printer.configfile.settings.stepper_z.position_endstop|float]|max %}/' > "$WORK/zo.neu"
         { echo; cat "$WORK/zt.block"; } >> "$WORK/zo.neu"
@@ -2070,8 +2266,8 @@ upgrade_zofs() {
         if [ "$rc" = 3 ]; then cp "$WORK/zm.alt" "$WORK/zm.neu"
         elif [ "$rc" != 0 ]; then warn "~/$name: PRINT_START/PRINT_END in ${m##*/} nicht erkannt, nichts geändert"; continue; fi
         disp=0
-        if [ -f "$c/rf_display.cfg" ] && ! grep -qs 'rf conf z offsetsave' "$c/rf_display.cfg" && grep -qs '^\[menu rf conf z\]' "$c/rf_display.cfg"; then
-            cp "$c/rf_display.cfg" "$WORK/zd.alt"
+        if [ -f "$r/rf_display.cfg" ] && ! grep -qs 'rf conf z offsetsave' "$r/rf_display.cfg" && grep -qs '^\[menu rf conf z\]' "$r/rf_display.cfg"; then
+            cp "$r/rf_display.cfg" "$WORK/zd.alt"
             { cat "$WORK/zd.alt"; printf '\n# Nach dem Druck: Z-Verstellung aus dem Druck als Z-Offset speichern (z_tasten.cfg ab 1.7.29)\n[menu rf conf z offsetsave]\ntype: command\n'
               printf '%s\n' "enable: {'gcode_macro _Z_OFS' in printer and printer[\"gcode_macro _Z_OFS\"].pending|float != 0}" \
                 "name: {\"Z %+.3f speichern\" % (printer[\"gcode_macro _Z_OFS\"].pending|float if 'gcode_macro _Z_OFS' in printer else 0)}" \
@@ -2080,15 +2276,15 @@ upgrade_zofs() {
         fi
         chmod a+x "$WORK"; chmod a+r "$WORK"/zo.* "$WORK"/zm.* "$WORK"/zd.* 2>/dev/null
         before=$(klipper_state "$port")
-        urun cp -f "$WORK/zo.neu" "$c/z_tasten.cfg"
+        urun cp -f "$WORK/zo.neu" "$r/z_tasten.cfg"
         urun cp -f "$WORK/zm.neu" "$m"
-        [ "$disp" = 1 ] && urun cp -f "$WORK/zd.neu" "$c/rf_display.cfg"
+        [ "$disp" = 1 ] && urun cp -f "$WORK/zd.neu" "$r/rf_display.cfg"
         run sudo systemctl restart "$svc"
         if klipper_wait "$port"; then ok "~/$name: Z-Tasten und Z-Offset erneuert, $svc neu gestartet"
         elif [ "$before" = ready ]; then
-            urun cp -f "$WORK/zo.alt" "$c/z_tasten.cfg"
+            urun cp -f "$WORK/zo.alt" "$r/z_tasten.cfg"
             urun cp -f "$WORK/zm.alt" "$m"
-            [ "$disp" = 1 ] && urun cp -f "$WORK/zd.alt" "$c/rf_display.cfg"
+            [ "$disp" = 1 ] && urun cp -f "$WORK/zd.alt" "$r/rf_display.cfg"
             run sudo systemctl restart "$svc"
             warn "~/$name: Klipper wurde nicht bereit, die alte Config ist wieder eingespielt"
         else warn "~/$name: geändert. Klipper war schon vorher nicht bereit, bitte in Mainsail prüfen."; fi
@@ -2100,7 +2296,7 @@ upgrade_zofs() {
 # Nur der bekannte Block wird geaendert, eigene Werte (MIN, MAX, Wartezeit) bleiben.
 hotz_file() {   # Datenordner -> Datei mit dem alten HOT_Z_PROBE-Block (genau eine)
     local f files=()
-    for f in "$1"/config/*.cfg; do
+    for f in "$1"/config/*.cfg "$1/config/$RFD"/*.cfg; do
         grep -qsF '_HOT_Z_PROBE_STEP3 X={params.X|float + 2.0} Y={params.Y}' "$f" \
             && grep -qs '^    _HOT_Z_PROBE_STEP2 X={px} Y={py}[[:space:]]*$' "$f" && files+=("$f")
     done
@@ -2164,13 +2360,13 @@ upgrade_hotz() {
 # Alte klon.cfg (ohne _KLON_SPERRE) erneuern, der eingestellte Mindestabstand (variable_gap) bleibt.
 # Sind Filament oder Duese verschieden, kommt der Klon-Druck ganz heraus ([include klon.cfg] und klon.cfg).
 upgrade_klonsperre() {
-    local d c todo=() list=""
+    local d c r todo=() list=""
     for d in "$KHOME/printer_data" "$KHOME"/printer_*_data; do
-        c="$d/config"
-        [ -f "$c/klon.cfg" ] || grep -qs '^\[include klon.cfg\]' "$c/printer.cfg" || continue
-        if grep -qs '^\[include klon.cfg\]' "$c/printer.cfg" && klon_differs "$c/printer.cfg"; then
+        c="$d/config"; r=$(rfdir "$c")
+        [ -f "$r/klon.cfg" ] || has_inc "$c/printer.cfg" klon.cfg || continue
+        if has_inc "$c/printer.cfg" klon.cfg && klon_differs "$c/printer.cfg"; then
             todo+=("$d:aus"); list+="  ~/${d##*/}: Klon-Druck entfernen (links und rechts verschiedenes Filament oder verschiedene Düse)\n"
-        elif [ -f "$c/klon.cfg" ] && ! grep -qs '_KLON_SPERRE' "$c/klon.cfg"; then
+        elif [ -f "$r/klon.cfg" ] && ! grep -qs '_KLON_SPERRE' "$r/klon.cfg"; then
             todo+=("$d:neu"); list+="  ~/${d##*/}: klon.cfg erneuern\n"
         fi
     done
@@ -2179,10 +2375,10 @@ upgrade_klonsperre() {
     ui_yesno "Klon-Druck" "Klon-Druck gibt es ab jetzt nur, wenn links und rechts dasselbe Filament und dieselbe Düse eingebaut sind. Sonst bekäme das rechte Hotend (T1) die Schritte des linken und förderte falsch viel.\n\n$list\nVorher wird die Config gesichert, danach startet Klipper neu." || return 0
     prepare_generator
     gen static klon "$WORK/klon.cfg" >/dev/null 2>>"$LOG" || { warn "klon.cfg konnte nicht erzeugt werden"; return 0; }
-    local item act name svc port before gap
+    local item act name r svc port before gap
     for item in "${todo[@]}"; do
         d=${item%:*}; act=${item##*:}
-        name=${d##*/}; c="$d/config"; port=$(moonraker_port "$d")
+        name=${d##*/}; c="$d/config"; r=$(rfdir "$c"); port=$(moonraker_port "$d")
         if printer_busy "$port"; then warn "~/$name: Es läuft ein Druck, übersprungen. Bitte später noch einmal."; continue; fi
         svc=$(klipper_service_for "$d") || { warn "~/$name: Klipper-Dienst nicht gefunden, übersprungen"; continue; }
         if [ "$PROBE" = 1 ]; then
@@ -2195,26 +2391,26 @@ upgrade_klonsperre() {
         urun tar czf "$KHOME/3dartmaker-backup/config-$name-klonsperre-$STAMP.tar.gz" -C "$d" config \
             || { warn "~/$name: Sicherung fehlgeschlagen, nichts geändert"; continue; }
         cp "$c/printer.cfg" "$WORK/ks.printer.alt" || continue
-        [ -f "$c/klon.cfg" ] && cp "$c/klon.cfg" "$WORK/ks.klon.alt"
+        [ -f "$r/klon.cfg" ] && cp "$r/klon.cfg" "$WORK/ks.klon.alt"
         chmod a+x "$WORK"; chmod a+r "$WORK"/ks.* "$WORK/klon.cfg"
         before=$(klipper_state "$port")
         if [ "$act" = aus ]; then
-            grep -v '^\[include klon.cfg\]' "$WORK/ks.printer.alt" > "$WORK/ks.printer.neu"; chmod a+r "$WORK/ks.printer.neu"
+            grep -vE "^\[include ($RFD/)?klon\.cfg\]" "$WORK/ks.printer.alt" > "$WORK/ks.printer.neu"; chmod a+r "$WORK/ks.printer.neu"
             urun cp -f "$WORK/ks.printer.neu" "$c/printer.cfg"
-            urun rm -f "$c/klon.cfg"
+            urun rm -f "$r/klon.cfg"
         else
             gap=$(sed -n 's/^variable_gap:[[:space:]]*\([0-9.]*\).*/\1/p' "$WORK/ks.klon.alt" | head -1)
             if [ -n "$gap" ]; then sed "s/^variable_gap:.*/variable_gap: $gap/" "$WORK/klon.cfg" > "$WORK/ks.klon.neu"
             else cp "$WORK/klon.cfg" "$WORK/ks.klon.neu"; fi
             chmod a+r "$WORK/ks.klon.neu"
-            urun cp -f "$WORK/ks.klon.neu" "$c/klon.cfg"
+            urun cp -f "$WORK/ks.klon.neu" "$r/klon.cfg"
         fi
         run sudo systemctl restart "$svc"
         if klipper_wait "$port"; then
             if [ "$act" = aus ]; then ok "~/$name: Klon-Druck entfernt, $svc neu gestartet"; else ok "~/$name: klon.cfg erneuert, $svc neu gestartet"; fi
         elif [ "$before" = ready ]; then
             urun cp -f "$WORK/ks.printer.alt" "$c/printer.cfg"
-            [ -f "$WORK/ks.klon.alt" ] && urun cp -f "$WORK/ks.klon.alt" "$c/klon.cfg"
+            [ -f "$WORK/ks.klon.alt" ] && urun cp -f "$WORK/ks.klon.alt" "$r/klon.cfg"
             run sudo systemctl restart "$svc"
             warn "~/$name: Klipper wurde nicht bereit, die alte Config ist wieder eingespielt"
         else warn "~/$name: geändert. Klipper war schon vorher nicht bereit, bitte in Mainsail prüfen."; fi
@@ -2294,6 +2490,7 @@ do_upgrade() {
         else ok "Klipper ist aktuell"; fi
     fi
 
+    upgrade_rfdir
     upgrade_zmax
     upgrade_output_macro
     upgrade_zvel
@@ -2343,7 +2540,7 @@ do_install() {
     apply_config
     restart_klipper
     # Behaltene Config: den Z-Max-Endstop dazu eintragen (RF2000 / RF2000 v2)
-    [ "$CONFIG_CHOICE" = keep ] && { upgrade_zmax; upgrade_output_macro; upgrade_zvel; upgrade_extrude; upgrade_m600; upgrade_zjog; upgrade_klon; upgrade_klonsperre; upgrade_zofs; upgrade_hotz; upgrade_scroll; upgrade_keystep; upgrade_hbscan; }
+    [ "$CONFIG_CHOICE" = keep ] && { upgrade_rfdir; upgrade_zmax; upgrade_output_macro; upgrade_zvel; upgrade_extrude; upgrade_m600; upgrade_zjog; upgrade_klon; upgrade_klonsperre; upgrade_zofs; upgrade_hotz; upgrade_scroll; upgrade_keystep; upgrade_hbscan; }
     upgrade_hotend
     install_theme
     install_commands
