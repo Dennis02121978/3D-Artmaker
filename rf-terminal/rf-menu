@@ -1,6 +1,6 @@
 #!/bin/bash
 # Auswahlmenue im System Terminal. Startet nach der automatischen Anmeldung von selbst,
-# sonst mit "menue" (oder 3DArtmaker-menu). Punkt "Kommandozeile" oeffnet eine normale
+# sonst mit "3dartmaker" (auch 3DArtmaker). Punkt "Kommandozeile" oeffnet eine normale
 # Shell, mit exit geht es zurueck ins Menue. "Abmelden" beendet die Sitzung.
 A=$'\e[38;5;75m'; GR=$'\e[38;5;245m'; B=$'\e[1m'; R=$'\e[38;5;203m'; N=$'\e[0m'
 host=$(hostname)
@@ -55,7 +55,7 @@ run() {
     local cmd=$1
     case $cmd in
         SHELL)
-            printf '\e[H\e[2J  %sKommandozeile.%s Zurück ins Menü mit %sexit%s, Menü später auch mit %smenue%s.\n\n' \
+            printf '\e[H\e[2J  %sKommandozeile.%s Zurück ins Menü mit %sexit%s, Menü später auch mit %s3dartmaker%s.\n\n' \
                 "$B" "$N" "$B" "$N" "$B" "$N"
             RF_MENU_SHELL=1 bash -l
             return ;;

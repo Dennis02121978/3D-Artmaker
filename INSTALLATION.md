@@ -740,7 +740,7 @@ Beim Dual können die beiden Hotends verschiedenes Filament haben, zum Beispiel 
 
 Im System Terminal erscheint nach der automatischen Anmeldung (Standard-Passwort) gleich ein Menü: Taste vor dem Punkt tippen, dann **Enter**. **1** alles aktualisieren, **2** nur anzeigen, was sich ändern würde, **3** Installer, **4**/**5** weitere Drucker (`rf-multi`), **6** IP-Adresse, **7** freier Speicher, **8** Arbeitsspeicher, **9** laufen Klipper und Moonraker, **p** Passwort ändern, **n** neu starten (fragt nach), **k** Kommandozeile (zurück mit `exit`), **x** abmelden.
 
-Hast du das Passwort geändert, meldest du dich wie bisher an und startest das Menü mit `menue` (auch `3DArtmaker-menu`, auch per SSH). Die Befehlskarten links auf der Seite gibt es dafür nicht mehr. `3DArtmaker-upgrade` bringt das Paket `rf-terminal` auf den neuen Stand, die neue Version gilt ab der nächsten Sitzung.
+Hast du das Passwort geändert, meldest du dich wie bisher an und startest das Menü mit `3dartmaker` (auch `3DArtmaker`, auch per SSH, ab 1.7.33; in 1.7.32 hieß der Befehl `menue`). Die Befehlskarten links auf der Seite gibt es dafür nicht mehr. `3DArtmaker-upgrade` bringt das Paket `rf-terminal` auf den neuen Stand, die neue Version gilt ab der nächsten Sitzung.
 
 ### Matrix Scan mit dem Messverfahren der RF-Firmware (ab 1.7.31)
 

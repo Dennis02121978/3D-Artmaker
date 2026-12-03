@@ -21,7 +21,7 @@ head_line() {
 ask_hint() {
     printf '  Melde dich an wie per SSH: %sBenutzer%s (z. B. pi) und %sPasswort%s.\n' "$B" "$N" "$B" "$N"
     printf '  %sBeim Tippen des Passworts siehst du nichts, das ist normal. Abmelden mit exit.%s\n' "$GR" "$N"
-    [ -x /usr/lib/rf-terminal/rf-menu ] && printf '  Nach der Anmeldung startet %smenue%s das Auswahlmenü.\n' "$B" "$N"
+    [ -x /usr/lib/rf-terminal/rf-menu ] && printf '  Nach der Anmeldung startet %s3dartmaker%s das Auswahlmenü.\n' "$B" "$N"
     echo
 }
 
@@ -46,7 +46,7 @@ head_line
 if auto_login; then
     head_line
     printf '  %sAbgemeldet.%s Neu anmelden mit Benutzer und Passwort oder die Seite neu laden.\n' "$B" "$N"
-    printf '  %sNach der Anmeldung startet menue das Auswahlmenü.%s\n\n' "$GR" "$N"
+    printf '  %sNach der Anmeldung startet 3dartmaker das Auswahlmenü.%s\n\n' "$GR" "$N"
 else
     ask_hint
 fi
