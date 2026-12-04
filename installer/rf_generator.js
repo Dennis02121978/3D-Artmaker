@@ -368,7 +368,8 @@ cs_pin: ${o.cs}
 spi_software_sclk_pin: PD5
 spi_software_miso_pin: PD4
 spi_software_mosi_pin: PD6
-current: 1.8
+# Strom der Original-Firmware (TORQUE ${s.model === 'RF1000' ? 110 : 90})
+current: ${s.model === 'RF1000' ? '1.79' : '1.47'}
 `;
 }
 
@@ -452,7 +453,8 @@ cs_pin: PL0
 spi_software_sclk_pin: PD5
 spi_software_miso_pin: PD4
 spi_software_mosi_pin: PD6
-current: 2
+# Strom der Original-Firmware (TORQUE 110)
+current: 1.79
 
 
 [stepper_y]
@@ -475,7 +477,8 @@ cs_pin: PL2
 spi_software_sclk_pin: PD5
 spi_software_miso_pin: PD4
 spi_software_mosi_pin: PD6
-current: 2
+# Strom der Original-Firmware (TORQUE 110)
+current: 1.79
 
 [stepper_z]
 step_pin: ${P.zstep}
@@ -499,7 +502,8 @@ cs_pin: ${P.zcs}
 spi_software_sclk_pin: PD5
 spi_software_miso_pin: PD4
 spi_software_mosi_pin: PD6
-current: 2
+# Strom der Original-Firmware (TORQUE 105)
+current: 1.71
 
 `;
   o += extruderBlock(s, 'extruder', { step: 'PA4', dir: 'PA6', en: 'PA2', heater: 'PB4', sensor: 'PK5', cs: 'PL6' });
