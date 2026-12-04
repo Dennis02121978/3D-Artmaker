@@ -542,9 +542,12 @@ find_creator_zips() {
 
 choose_config() {
     choose_target
-    local def=gen
-    [ -f "$KHOME/$TARGET_DIR/config/printer.cfg" ] && def=keep
-    CONFIG_CHOICE=$(ui_menu "Klipper-Config" "Woher soll die Klipper-Config kommen?\n\nDer Installer kann sie wie der Config Creator erzeugen. Er stellt dazu dieselben Fragen und sichert vorher den ganzen Config-Ordner.\n($CREATOR_URL)" "$def" \
+    local def=gen note=""
+    if [ -f "$KHOME/$TARGET_DIR/config/printer.cfg" ]; then
+        if grep -qs '^# Erzeugt mit dem Renkforce' "$KHOME/$TARGET_DIR/config/printer.cfg"; then def=keep
+        else note="\n\nDie vorhandene printer.cfg stammt nicht aus dem Config Creator. Behältst du sie, fehlen danach Dateien wie offset_test.cfg (Dual) oder Teile der Makros. Mit „Config erzeugen“ bekommst du alle Dateien, gespeicherte Kalibrierwerte (SAVE_CONFIG) kannst du übernehmen."; fi
+    fi
+    CONFIG_CHOICE=$(ui_menu "Klipper-Config" "Woher soll die Klipper-Config kommen?\n\nDer Installer kann sie wie der Config Creator erzeugen. Er stellt dazu dieselben Fragen und sichert vorher den ganzen Config-Ordner.\n($CREATOR_URL)$note" "$def" \
         gen     "Config erzeugen (Fragen wie im Config Creator)" \
         creator "ZIP aus dem Config Creator (vorher in Mainsail hochladen)" \
         keep    "Vorhandene Config behalten, nur Fehlendes ergänzen") ; abort_if "$CONFIG_CHOICE"
@@ -1201,6 +1204,7 @@ ensure_rf_display() {
     [ -n "$PNAME" ] && fset v:pname "$PNAME"
     fset r:fil "$FIL"; fset r:fil1 "${FIL1:-$FIL}"; fset c:rfdisp ja
     if [ "$want_led" = 1 ]; then fset c:led ja; else fset c:led nein; fi
+    rm -rf "$WORK/gen"; mkdir -p "$WORK/gen"
     gen generate "$FORM" "$WORK/gen" > "$WORK/gen.list" 2>>"$LOG" || { warn "Display-Config konnte nicht erzeugt werden (siehe $LOG)"; return 0; }
     chmod -R a+rX "$WORK"
     [ -f "$WORK/gen/rf_display.cfg" ] && [ -f "$WORK/gen/printer.cfg" ] || { warn "Generator hat keine rf_display.cfg geliefert"; return 0; }
@@ -1256,9 +1260,24 @@ PY
     else warn "printer.cfg konnte nicht angepasst werden, nichts geändert"; fi
 }
 
+# Nach "Config behalten": fehlen Dateien, die eine Config aus dem Creator haette? Nur Hinweis, nichts aendern.
+report_missing_cfg() {
+    [ "$BOARD" = atmega ] || return 0
+    local c="$KHOME/$TARGET_DIR/config" n miss=() want=(macros.cfg z_tasten.cfg rf_display.cfg)
+    [ -f "$c/printer.cfg" ] || return 0
+    [ "$MODEL" != rf1000 ] && want+=(rf_led.cfg)
+    [ "$EXTR" = dual ] && want+=(offset_test.cfg)
+    for n in "${want[@]}"; do
+        has_inc "$c/printer.cfg" "$n" && [ -f "$(rfdir "$c")/$n" ] || miss+=("$n")
+    done
+    [ ${#miss[@]} -eq 0 ] && return 0
+    warn "~/$TARGET_DIR: Es fehlen ${miss[*]}. Die printer.cfg ist nicht aus dem Config Creator."
+    say "  Alle Dateien: Installer noch einmal starten und „Config erzeugen“ wählen (Kalibrierwerte lassen sich übernehmen)."
+}
+
 apply_config() {
     case "$CONFIG_CHOICE" in
-        keep|"") ensure_rf_display; return 0 ;;
+        keep|"") ensure_rf_display; report_missing_cfg; return 0 ;;
         gen) install_generated; return 0 ;;
         creator)
             head1 "Config aus dem Config Creator einspielen"
