@@ -737,6 +737,14 @@ Beim Dual können die beiden Hotends verschiedenes Filament haben, zum Beispiel 
 
 Ältere Configs rechnen die Prime Line weiter mit festen Werten. Für ein anderes Filament rechts trägst du den Durchmesser in `[extruder1]` ein oder erzeugst die Config neu.
 
+### Summer, 230-V-Steckdose und Mosfets (ab 1.7.40)
+
+Wie in der RF-Firmware: Der Summer auf dem Board piept bei Druckstart, Druckende, Abbruch, Pause und Fortsetzen, dazu gibt es `M300`. Abschalten im Display unter **Konfiguration → Piepser**. Klipper schaltet einen Ausgang höchstens alle 100 ms um, die Töne sind deshalb etwas länger als in der RF-Firmware.
+
+Beim RF2000 und RF2000 v2 kommen die **230-V-Steckdose** und die **24-V-Ausgänge X42 / X44** dazu: im Display unter **Schnelleinstellung**, in Mainsail unter **Sonstiges** oder mit denselben Befehlen wie in der RF-Firmware (`M3301 S1` / `S0`, `M3300 P1 S1` für X42, `P2` für X44). Bei einem Klipper-Stopp gehen sie aus. Der RF1000 hat diese Ausgänge nicht.
+
+Neue Configs aus dem Config Creator haben das schon. `3DArtmaker-upgrade` fragt nach und ergänzt vorhandene Configs (mit Sicherung): `printer.cfg`, `macros.cfg` und `rf_display.cfg`. Schon belegte Pins lässt es aus, eigene Makros ohne die bekannten Zeilen bekommen keine Signaltöne.
+
 ### Upgrade aus dem Menü hängt oder startet sich immer wieder neu (bis 1.7.35)
 
 Von 1.7.32 bis 1.7.35 lief das Menü im System Terminal ohne steuerndes Terminal. sudo konnte dort nicht nach dem Passwort fragen. `3DArtmaker-upgrade` zeigte dann immer wieder „Neue Installer-Version … wird geladen“, und nach vielen Versuchen kam „Neueste Version nicht gefunden“ (Limit von GitHub erreicht). So kommst du heraus: mit `Strg+C` abbrechen oder die Seite schließen. Dann im System Terminal Punkt **k** wählen und eingeben:
