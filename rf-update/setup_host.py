@@ -62,6 +62,36 @@ HOTEND_ITEM = {
 }
 
 
+# Einheit der DMS-Anzeige in Mainsail (Sonstiges): Mainsail schreibt bei Objekten "load_cell" fest "g"
+# hinter den Wert. nginx ersetzt die Stelle beim Ausliefern, dann nimmt Mainsail die Einheit aus Klipper
+# ("unit": "F" fuer die Kraft der Load Cell, "µm" fuer Sense Offset). Mainsails Dateien bleiben unveraendert.
+# Passt der Text nach einem Mainsail-Update nicht mehr, ersetzt nginx nichts und es steht wieder "g" da.
+UNITS_BEGIN = "    # BEGIN rf-units\n"
+UNITS_END = "    # END rf-units\n"
+UNITS_BLOCK = UNITS_BEGIN + """    sub_filter_types application/javascript text/javascript;
+    sub_filter 'value:(r=a.force_g)==null?NaN:r,unit:`g`}' 'value:(r=a.force_g)==null?NaN:r,unit:`unit`in a?a.unit:`g`}';
+    sub_filter_once on;
+""" + UNITS_END + "\n"
+
+
+def strip_units(text):
+    return re.sub(re.escape(UNITS_BEGIN) + r".*?" + re.escape(UNITS_END) + r"\n?", "", text, flags=re.S)
+
+
+def install_units_nginx():
+    marker = "    location / {\n"
+    def change(text):
+        text = strip_units(text)
+        return text.replace(marker, UNITS_BLOCK + marker, 1) if text.count(marker) == 1 else text
+    for path in mainsail_sites():
+        edit_site(path, change)
+
+
+def remove_units_nginx():
+    for path in mainsail_sites():
+        edit_site(path, strip_units)
+
+
 def strip_hotend(text):
     return re.sub(re.escape(HOTEND_BEGIN) + r".*?" + re.escape(HOTEND_END) + r"\n?", "", text, flags=re.S)
 
@@ -274,17 +304,20 @@ def main():
         install_navi(user)
         install_hotend_nginx()
         install_hotend_navi(user)
+        install_units_nginx()
         updates.register(user, MARKER, TITLE, FOLDER)
     elif action == "hotend":
         # Nur "Hotends ausrichten" neu einrichten (3DArtmaker-upgrade, Installer, rf-multi):
         # jeder Drucker mit [extruder1] bekommt den Menuepunkt mit seinem Web-Port, andere verlieren ihn.
         install_hotend_nginx()
         install_hotend_navi(user)
+        install_units_nginx()
     elif action == "remove":
         write_nginx(strip_nginx)
         remove_navi(user)
         remove_hotend_nginx()
         remove_hotend_navi(user)
+        remove_units_nginx()
         updates.unregister(user, MARKER)
         updates.remove_folder(user, FOLDER)
     else:

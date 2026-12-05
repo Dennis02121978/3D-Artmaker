@@ -737,13 +737,17 @@ Beim Dual können die beiden Hotends verschiedenes Filament haben, zum Beispiel 
 
 Ältere Configs rechnen die Prime Line weiter mit festen Werten. Für ein anderes Filament rechts trägst du den Durchmesser in `[extruder1]` ein oder erzeugst die Config neu.
 
-### Summer, 230-V-Steckdose und Mosfets (ab 1.7.40)
+### Tastenton, Melodie, 230-V-Steckdose und Mosfets (ab 1.7.41)
 
-Wie in der RF-Firmware: Der Summer auf dem Board piept bei Druckstart, Druckende, Abbruch, Pause und Fortsetzen, dazu gibt es `M300`. Abschalten im Display unter **Konfiguration → Piepser**. Klipper schaltet einen Ausgang höchstens alle 100 ms um, die Töne sind deshalb etwas länger als in der RF-Firmware.
+**Summer:** Bei jedem Tastendruck (Display, Z-, E-, Pause- und Weiter-Taste) kommt ein kurzer, leiser Ton, am Druckende eine kleine Melodie. Beides schaltest du im Display unter **Konfiguration → Tastenton** und **Melodie Ende** an oder aus. Dazu gibt es `M300` und `RF_BEEP`. Klipper schaltet einen Ausgang höchstens alle 100 ms um, kürzere Töne gibt es nicht. Das braucht Klipper aus dem RF-Fork ab 05.12.2026 (Modul `rf_beeper`), also vorher in Mainsail **Firmware-Update**. Die Signaltöne bei Start und Pause aus 1.7.40 entfallen.
 
-Beim RF2000 und RF2000 v2 kommen die **230-V-Steckdose** und die **24-V-Ausgänge X42 / X44** dazu: im Display unter **Schnelleinstellung**, in Mainsail unter **Sonstiges** oder mit denselben Befehlen wie in der RF-Firmware (`M3301 S1` / `S0`, `M3300 P1 S1` für X42, `P2` für X44). Bei einem Klipper-Stopp gehen sie aus. Der RF1000 hat diese Ausgänge nicht.
+**230-V-Steckdose (RF2000 und RF2000 v2):** im Display unter **Schnelleinstellung**, in Mainsail unter **Sonstiges** oder mit `M3301 S1` / `S0` wie in der RF-Firmware. Bei einem Klipper-Stopp geht sie aus.
 
-Neue Configs aus dem Config Creator haben das schon. `3DArtmaker-upgrade` fragt nach und ergänzt vorhandene Configs (mit Sicherung): `printer.cfg`, `macros.cfg` und `rf_display.cfg`. Schon belegte Pins lässt es aus, eigene Makros ohne die bekannten Zeilen bekommen keine Signaltöne.
+**24-V-Ausgänge X42 / X44 (Mosfet 1 und 2), nur auf Wunsch:** Installer und Config Creator fragen, ob dort etwas angeschlossen ist. Dann kommen Schalter in Mainsail und ins Display, dazu `M3300 P1 S1` für X42 und `P2` für X44.
+
+**Vorhandene Configs:** `3DArtmaker-upgrade` fragt nach und ergänzt `printer.cfg`, `macros.cfg` und `rf_display.cfg` (mit Sicherung). Configs aus 1.7.40 stellt es auf Tastenton und Melodie um. X42 / X44 fragt es getrennt. Schon belegte Pins lässt es aus.
+
+**Kraft in Mainsail mit „F“:** Unter **Sonstiges** steht hinter Load Cell jetzt „F“ (Kraft in Digits) und hinter Sense Offset „µm“ statt „g“. Dafür sorgt der Firmware Updater (rf-update). Danach einmal Strg+F5.
 
 ### Upgrade aus dem Menü hängt oder startet sich immer wieder neu (bis 1.7.35)
 

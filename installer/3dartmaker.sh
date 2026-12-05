@@ -726,6 +726,9 @@ PY
     else
         # RGB-LED (rf_led.cfg) gehört bei RF2000 und RF2000 v2 immer dazu, der RF1000 hat keine
         if [ "$MODEL" = rf1000 ]; then fset c:led nein; else fset c:led ja; fi
+        # 24-V-Ausgaenge X42 / X44 (Mosfet 1 / 2), nur RF2000 / RF2000 v2, auf Wunsch
+        if [ "$MODEL" = rf1000 ]; then fset c:fets nein
+        else ask_bool c:fets "24-V-Ausgänge" "Sind an den 24-V-Ausgängen X42 / X44 (Mosfet 1 und 2) Geräte angeschlossen, zum Beispiel Lüfter oder Licht?\n\nDann kommen Schalter dafür in Mainsail (Sonstiges) und ins Display (Schnelleinstellung), dazu M3300 wie in der RF-Firmware."; fi
         # Display und Menü (rf_display.cfg) gehören beim ATmega2560 immer dazu, ohne Nachfrage:
         # Der Firmware-Updater zeigt seine Meldung über RF_DISPLAY_SIGNAL aus dieser Datei.
         fset c:rfdisp ja
@@ -814,7 +817,7 @@ noz = "links %s mm, rechts %s mm" % (f(s["nozzle"]), f(s["nozzle1"])) if s["dual
 print("Hotend:    Düse %s, rotation_distance %s%s" % (noz, f(s["rot"]), ", Versatz X %s / Y %s" % (f(s["offx"]), f(s["offy"])) if s["dual"] else ""))
 if s["dual"] and (s.get("nozzle1", s["nozzle"]) != s["nozzle"] or s.get("fil1", s["fil"]) != s["fil"]):
     print("Klon-Druck: keiner (links und rechts verschiedenes Filament oder verschiedene Düse)")
-x = ["LED" if s["led"] else "", "RF-Display" if s["rfdisp"] else "", "Heißmessung" if s["hp"] else ""]
+x = ["LED" if s["led"] else "", "RF-Display" if s["rfdisp"] else "", "Heißmessung" if s["hp"] else "", "X42/X44" if s.get("fets") else ""]
 if s["board"] == "atmega":
     x.append("DMS-Schutz" if s["guard"] else "ohne DMS-Schutz")
 print("Optionen:  %s" % (", ".join(v for v in x if v) or "keine"))
@@ -2140,14 +2143,18 @@ upgrade_hbscan() {
 }
 
 # ---------------------------------------------------------------- Summer, 230 V, Mosfets
-# Wie in der RF-Firmware: Summer (RF2000 PE3, RF1000 PA1) mit Signalen bei Druckstart/-ende/Pause, beim
-# RF2000 / RF2000 v2 dazu die 230-V-Steckdose (PE5) und die 24-V-Ausgaenge X42 (PC4) / X44 (PC5).
-# printer.cfg bekommt die [output_pin]-Abschnitte, macros.cfg _RF_BEEP / M300 / M3300 / M3301 und die
-# Signale, rf_display.cfg die Menuepunkte. Belegte Pins werden ausgelassen.
+# Wie in der RF-Firmware: Summer ([rf_beeper] aus dem Klipper-Fork: leiser Tastenton, Melodie am
+# Druckende), beim RF2000 / RF2000 v2 die 230-V-Steckdose (PE5) und auf Wunsch die 24-V-Ausgaenge
+# X42 (PC4) / X44 (PC5). Stellt Configs von 1.7.40 ([output_pin summer], _RF_BEEP) um.
+# Umgebung: OUT_BEEPER=1 (Klipper hat rf_beeper), OUT_FETS=1 (Mosfets eintragen), OUT_MODE=fets
+# (nur pruefen: RF2000 ohne Mosfets, Pins frei).
 outputs_patch() {   # CONFIGORDNER [ZIELORDNER] -> 0 = es fehlt noch etwas
     python3 - "$1" "${2:-}" <<'PY'
 import os, re, sys
 src, out = sys.argv[1], sys.argv[2]
+beeper_ok = os.environ.get("OUT_BEEPER") == "1"
+want_fets = os.environ.get("OUT_FETS") == "1"
+mode = os.environ.get("OUT_MODE", "")
 rdir = os.path.join(src, "3D-Artmaker-RF")
 rdir = rdir if os.path.isdir(rdir) else src
 def path(n): return os.path.join(src if n == "printer.cfg" else rdir, n)
@@ -2160,76 +2167,98 @@ def rd(n):
 pc, mac, disp = rd("printer.cfg"), rd("macros.cfg"), rd("rf_display.cfg")
 if pc is None or not re.search(r'(?m)^\[rf1000_load_cell_probe\]', pc):
     sys.exit(1)                                   # nur Renkforce-Board (ATmega)
-allc = pc + (mac or "") + (disp or "")
 def sec(text, name):
-    m = re.search(r'(?ms)^\[' + re.escape(name) + r'\][ \t]*\n(.*?)(?=^\[|^#\*#|\Z)', text)
-    return m
+    return re.search(r'(?ms)^\[' + re.escape(name) + r'\][ \t]*\n(.*?)(?=^\[|^#\*#|\Z)', text)
+def has(text, name):
+    return bool(text) and bool(re.search(r'(?m)^\[' + re.escape(name) + r'\]', text))
 rf1000 = bool(re.search(r'(?m)^line_length[ \t]*[:=][ \t]*16', pc)) or \
          bool(re.search(r'(?m)^endstop_pin[ \t]*[:=][ \t]*\^?!?PE5\b', (sec(pc, "stepper_x") or [""])[0]))
 used = set(re.findall(r'(?m)^[a-z_0-9]*pin[ \t]*[:=][ \t]*[\^~!]*(P[A-L][0-7])\b', pc))
-pins = [("summer", "PA1" if rf1000 else "PE3")]
-if not rf1000:
-    pins += [("steckdose_230v", "PE5"), ("mosfet_x42", "PC4"), ("mosfet_x44", "PC5")]
-add = [(n, p) for n, p in pins if not re.search(r'(?m)^\[output_pin ' + n + r'\]', pc) and p not in used]
-have = lambda n: bool(re.search(r'(?m)^\[output_pin ' + n + r'\]', pc)) or n in [a for a, _ in add]
+if mode == "fets":
+    sys.exit(0 if (not rf1000 and not has(pc, "output_pin mosfet_x42") and "PC4" not in used and "PC5" not in used) else 1)
 changed = False
-# --- printer.cfg
-if add:
-    txt = ""
-    for n, p in add:
-        if n == "summer":
-            txt += ("# Summer auf dem Board (aktiver Piezo wie in der RF-Firmware): Signale bei Druckstart, -ende,\n"
-                    "# Pause und Fortsetzen (macros.cfg, _RF_BEEP), M300 [P<ms>], Toene mindestens 100 ms.\n"
-                    "# Im Display unter Konfiguration abschaltbar (Piepser).\n")
-        elif n == "steckdose_230v":
-            txt += ("# 230-V-Steckdose (P230) und 24-V-Ausgaenge X42 / X44 wie M3301 / M3300 der RF-Firmware.\n"
-                    "# Schalten im Display (Schnelleinstellung), in Mainsail unter Sonstiges oder mit M3301 S1 / M3300 P1 S1.\n"
-                    "# X45 (FET3) ist der Gehaeuseluefter. Beim Shutdown gehen alle aus.\n")
-        txt += "[output_pin %s]\npin: %s\nvalue: 0\nshutdown_value: 0\n\n" % (n, p)
+def insert_pc(txt):
+    global pc
     m = re.search(r'(?m)^\[virtual_sdcard\]', pc)
     i = m.start() if m else (pc.find("#*# <---") if "#*# <---" in pc else len(pc))
     pc = pc[:i].rstrip("\n") + "\n\n" + txt + ("\n" if m else "") + pc[i:]
+# --- Summer: [output_pin summer] (1.7.40) -> [rf_beeper]
+beeper_pin = "PA1" if rf1000 else "PE3"
+if beeper_ok and not has(pc, "rf_beeper"):
+    m = re.search(r'(?m)(?:^# Summer auf dem Board[^\n]*\n(?:#[^\n]*\n)*)?^\[output_pin summer\][ \t]*\n((?:[^\n\[#][^\n]*\n)*)(?:[ \t]*\n)?', pc)
+    if m:
+        pm = re.search(r'(?m)^pin[ \t]*[:=][ \t]*(\S+)', m.group(1))
+        beeper_pin = pm.group(1) if pm else beeper_pin
+        pc = pc[:m.start()] + pc[m.end():]
+        used.discard(beeper_pin)
+    if beeper_pin not in used:
+        insert_pc("# Summer auf dem Board (Modul rf_beeper aus dem Klipper-Fork): kurzer, leiser Ton bei jedem\n"
+                  "# Tastendruck (Display, Z, E, Pause, Weiter) und eine Melodie am Druckende (PRINT_END -> RF_MELODY).\n"
+                  "# Beides im Display unter Konfiguration abschaltbar (Tastenton, Melodie). M300 [S<Hz>] [P<ms>].\n"
+                  "[rf_beeper]\npin: %s\nkey_tone: True\nmelody: True\n\n" % beeper_pin)
+        changed = True
+# --- 230 V und Mosfets
+add = []
+if not rf1000:
+    if not has(pc, "output_pin steckdose_230v") and "PE5" not in used:
+        add.append(("steckdose_230v", "PE5"))
+    if want_fets and not has(pc, "output_pin mosfet_x42") and "PC4" not in used and "PC5" not in used:
+        add += [("mosfet_x42", "PC4"), ("mosfet_x44", "PC5")]
+if add:
+    txt = ""
+    for n, p in add:
+        if n == "steckdose_230v":
+            txt += ("# 230-V-Steckdose (P230) wie M3301 der RF-Firmware: im Display (Schnelleinstellung), in Mainsail\n"
+                    "# unter Sonstiges oder mit M3301 S1 / S0. Beim Shutdown geht sie aus.\n")
+        elif n == "mosfet_x42":
+            txt += ("# 24-V-Ausgaenge X42 / X44 (Mosfet 1 / 2) wie M3300 der RF-Firmware: M3300 P1 S1 / P2 S0,\n"
+                    "# im Display (Schnelleinstellung) und in Mainsail unter Sonstiges. Beim Shutdown gehen sie aus.\n")
+        txt += "[output_pin %s]\npin: %s\nvalue: 0\nshutdown_value: 0\n\n" % (n, p)
+    insert_pc(txt)
     changed = True
+have = lambda n: has(pc, "output_pin " + n)
+beeper = has(pc, "rf_beeper")
 # --- Makros (macros.cfg, sonst printer.cfg)
+tgt = "mac" if mac is not None else "pc"
+t = mac if tgt == "mac" else pc
+allc = pc + (mac or "") + (disp or "")
+t0 = t
+# alte Signaltoene von 1.7.40 entfernen
+m = sec(t, "gcode_macro _RF_BEEP")
+if m:
+    t = t[:m.start()] + t[m.end():]
+if beeper:
+    t = re.sub(r'(?m)^([ \t]*)M117 Druck erfolgreich beendet![^\n]*\n[ \t]*_RF_BEEP[^\n]*\n',
+               lambda mm: mm.group(0).split("\n")[0] + "\n" + mm.group(1) + "_RF_MELODY\n", t)
+t = re.sub(r'(?m)^[ \t]*_RF_BEEP DUR=\d+ COUNT=\d+[ \t]*\n', "", t)
+m = sec(t, "gcode_macro M300")
+if m and "SET_PIN PIN=summer" in m.group(1):
+    t = t[:m.start()] + t[m.end():]
 mtxt = ""
-if have("summer") and not re.search(r'(?m)^\[gcode_macro _RF_BEEP\]', allc):
+if beeper and not re.search(r'(?m)^\[gcode_macro _RF_MELODY\]', t + (pc if tgt == "mac" else "")):
     mtxt += """
-[gcode_macro _RF_BEEP]
-description: Summer wie die RF-Firmware: COUNT mal DUR ms an und DUR ms aus
+[gcode_macro _RF_MELODY]
+description: Melodie am Druckende (abschaltbar im Display unter Konfiguration)
 gcode:
-    # Klipper schaltet einen Ausgang hoechstens alle 100 ms um, kuerzere Toene gingen verloren
-    {% set dur = [params.DUR|default(100)|int, 100]|max %}
-    {% set n = params.COUNT|default(1)|int %}
-    {% set on = printer.save_variables.variables.rf_beeper|default(1)|int if 'save_variables' in printer else 1 %}
-    {% if 'output_pin summer' in printer and on %}
-        {% for i in range(n) %}
-            SET_PIN PIN=summer VALUE=1
-            G4 P{dur}
-            SET_PIN PIN=summer VALUE=0
-            G4 P{dur}
-        {% endfor %}
-    {% endif %}
+    {% if 'rf_beeper' in printer %}RF_MELODY NAME=ende{% endif %}
 """
-if have("summer") and not re.search(r'(?mi)^\[gcode_macro M300\]', allc):
+if beeper and not re.search(r'(?mi)^\[gcode_macro M300\]', t + pc + (disp or "")):
     mtxt += """
 [gcode_macro M300]
-description: Piepton (Summer an/aus, ohne Tonhoehe), P = Dauer in ms
+description: Ton auf dem Summer, S = Frequenz in Hz, P = Dauer in ms (blockiert den Druck nicht)
 gcode:
-    {% set p = [params.P|default(100)|int, 100]|max %}
-    {% if 'output_pin summer' in printer %}
-        SET_PIN PIN=summer VALUE=1
-        G4 P{p}
-        SET_PIN PIN=summer VALUE=0
+    {% if 'rf_beeper' in printer %}
+    RF_BEEP FREQ={params.S|default(2000)|int} MS={params.P|default(100)|int}
     {% endif %}
 """
-if have("steckdose_230v") and not re.search(r'(?mi)^\[gcode_macro M3301\]', allc):
+if have("steckdose_230v") and not re.search(r'(?mi)^\[gcode_macro M3301\]', t + pc):
     mtxt += """
 [gcode_macro M3301]
 description: 230-V-Steckdose an (S1) oder aus (S0) wie in der RF-Firmware
 gcode:
     SET_PIN PIN=steckdose_230v VALUE={1 if params.S|default(0)|int else 0}
 """
-if have("mosfet_x42") and have("mosfet_x44") and not re.search(r'(?mi)^\[gcode_macro M3300\]', allc):
+if have("mosfet_x42") and have("mosfet_x44") and not re.search(r'(?mi)^\[gcode_macro M3300\]', t + pc):
     mtxt += """
 [gcode_macro M3300]
 description: 24-V-Ausgang P1 (X42) oder P2 (X44) an (S1) oder aus (S0) wie in der RF-Firmware
@@ -2241,61 +2270,58 @@ gcode:
         RESPOND TYPE=error MSG="M3300: P1 (X42) oder P2 (X44)"
     {% endif %}
 """
-def beep_after(text, macro, line_re, call):
-    """call nach der ersten passenden Zeile im Makro einfuegen (gleiche Einrueckung)"""
-    m = sec(text, "gcode_macro " + macro)
-    if not m or "_RF_BEEP" in m.group(1):
-        return text, False
-    body = m.group(1)
-    l = re.search(line_re, body)
-    if not l:
-        return text, False
-    ind = re.match(r'[ \t]*', l.group(0)).group(0) or "    "
-    body = body[:l.end()] + "\n" + ind + call + body[l.end():]
-    return text[:m.start(1)] + body + text[m.end(1):], True
-tgt = "mac" if mac is not None else "pc"
-t = mac if tgt == "mac" else pc
 if mtxt:
-    t = t.rstrip("\n") + "\n\n############################\n#  Summer und Ausgaenge (wie RF-Firmware)\n############################\n" + mtxt
+    head = "#  Summer und Ausgaenge (wie RF-Firmware)"
+    t = t.rstrip("\n") + "\n" + ("" if head in t else "\n############################\n" + head + "\n############################\n") + mtxt
+if beeper:
+    m = sec(t, "gcode_macro PRINT_END")
+    if m and "_RF_MELODY" not in m.group(1):
+        l = re.search(r'(?m)^([ \t]*)M117 Druck erfolgreich beendet![^\n]*\n', m.group(1))
+        if l:
+            k = m.start(1) + l.end()
+            t = t[:k] + l.group(1) + "_RF_MELODY\n" + t[k:]
+if t != t0:
     changed = True
-if have("summer"):
-    for macro, line_re, call in (("PAUSE", r'(?m)^[ \t]*PAUSE_BASE[^\n]*', "_RF_BEEP DUR=100 COUNT=3"),
-                                 ("RESUME", r'(?m)^[ \t]*RESUME_BASE[^\n]*', "_RF_BEEP DUR=100 COUNT=2"),
-                                 ("CANCEL_PRINT", r'(?m)^[ \t]*CANCEL_PRINT_BASE[^\n]*', "_RF_BEEP DUR=150 COUNT=3"),
-                                 ("PRINT_END", r'(?m)^[ \t]*M117 Druck erfolgreich beendet![^\n]*', "_RF_BEEP DUR=150 COUNT=3")):
-        t, c = beep_after(t, macro, line_re, call); changed |= c
-    m = sec(t, "gcode_macro PRINT_START")
-    if m and "_RF_BEEP" not in m.group(1):
-        g = re.search(r'(?m)^gcode:[ \t]*\n', m.group(1))
-        if g:
-            i = m.start(1) + g.end()
-            t = t[:i] + "    _RF_BEEP DUR=150 COUNT=2\n" + t[i:]; changed = True
 if tgt == "mac": mac = t
 else: pc = t
 # --- rf_display.cfg: Menuepunkte
 if disp is not None:
-    def item(name, label, pin, cmd):
+    d0 = disp
+    def item(name, label, pin):
         return ("[menu rf quick %s]\ntype: input\nenable: {'output_pin %s' in printer}\nname: %s\n"
                 "input: {printer['output_pin %s'].value|int if 'output_pin %s' in printer else 0}\n"
                 "input_min: 0\ninput_max: 1\ninput_step: 1\nrealtime: True\ngcode: SET_PIN PIN=%s VALUE={menu.input|int}\n\n"
                 % (name, pin, label, pin, pin, pin))
     if have("steckdose_230v") and "[menu rf quick out230]" not in disp and "[menu rf quick light]" in disp:
         disp = disp.replace("[menu rf quick light]", "# 230-V-Steckdose wie in der RF-Firmware\n" +
-                            item("out230", "230V Steckdose:{'An ' if menu.input else 'Aus'}", "steckdose_230v", "") +
-                            "[menu rf quick light]", 1); changed = True
+                            item("out230", "230V Steckdose:{'An ' if menu.input else 'Aus'}", "steckdose_230v") +
+                            "[menu rf quick light]", 1)
     if have("mosfet_x42") and "[menu rf quick fet1]" not in disp and "[menu rf quick reset]" in disp:
         disp = disp.replace("[menu rf quick reset]", "# 24-V-Ausgaenge X42 / X44 wie in der RF-Firmware\n" +
-                            item("fet1", "X42 Mosfet1: {'An' if menu.input else 'Aus'}", "mosfet_x42", "") +
-                            item("fet2", "X44 Mosfet2: {'An' if menu.input else 'Aus'}", "mosfet_x44", "") +
-                            "[menu rf quick reset]", 1); changed = True
-    if have("summer") and "[menu rf conf beeper]" not in disp and "[menu rf conf defaults]" in disp:
-        disp = disp.replace("[menu rf conf defaults]",
-            "[menu rf conf beeper]\ntype: input\nenable: {'output_pin summer' in printer}\n"
-            "name: Piepser: {'An' if menu.input else 'Aus'}\n"
-            "input: {printer.save_variables.variables.rf_beeper|default(1)|int}\n"
-            "input_min: 0\ninput_max: 1\ninput_step: 1\n"
-            "gcode: SAVE_VARIABLE VARIABLE=rf_beeper VALUE={menu.input|int}\n\n[menu rf conf defaults]", 1); changed = True
-        disp, n = re.subn(r'(?m)^([ \t]*)M117 Werkseinstellungen', r'\1SAVE_VARIABLE VARIABLE=rf_beeper VALUE=1\n\1M117 Werkseinstellungen', disp, count=1)
+                            item("fet1", "X42 Mosfet1: {'An' if menu.input else 'Aus'}", "mosfet_x42") +
+                            item("fet2", "X44 Mosfet2: {'An' if menu.input else 'Aus'}", "mosfet_x44") +
+                            "[menu rf quick reset]", 1)
+    tones = ("# Summer ([rf_beeper]): leiser Ton bei jedem Tastendruck und Melodie am Druckende, gespeichert in rf_variables.cfg\n"
+             "[menu rf conf keytone]\ntype: input\nenable: {'rf_beeper' in printer}\nname: Tastenton: {'An' if menu.input else 'Aus'}\n"
+             "input: {printer.rf_beeper.key_tone|int if 'rf_beeper' in printer else 0}\ninput_min: 0\ninput_max: 1\ninput_step: 1\n"
+             "gcode: RF_TONES KEY={menu.input|int} SAVE=1\n\n"
+             "[menu rf conf melody]\ntype: input\nenable: {'rf_beeper' in printer}\nname: Melodie Ende: {'An' if menu.input else 'Aus'}\n"
+             "input: {printer.rf_beeper.melody|int if 'rf_beeper' in printer else 0}\ninput_min: 0\ninput_max: 1\ninput_step: 1\n"
+             "gcode: RF_TONES MELODY={menu.input|int} SAVE=1\n\n")
+    if beeper and "[menu rf conf keytone]" not in disp:
+        m = re.search(r'(?ms)(?:^# Summer an oder aus[^\n]*\n)?^\[menu rf conf beeper\][ \t]*\n.*?(?=^\[|^# Werkseinstellungen|\Z)', disp)
+        if m:
+            disp = disp[:m.start()] + tones + disp[m.end():]
+        elif "[menu rf conf defaults]" in disp:
+            disp = disp.replace("[menu rf conf defaults]", tones + "[menu rf conf defaults]", 1)
+    if beeper:
+        disp = re.sub(r'(?m)^([ \t]*)SAVE_VARIABLE VARIABLE=rf_beeper VALUE=1[ \t]*\n',
+                      lambda mm: mm.group(1) + "{% if 'rf_beeper' in printer %}RF_TONES KEY=1 MELODY=1 SAVE=1{% endif %}\n", disp)
+        if "RF_TONES KEY=1" not in disp:
+            disp = re.sub(r'(?m)^([ \t]*)M117 Werkseinstellungen',
+                          lambda mm: mm.group(1) + "{% if 'rf_beeper' in printer %}RF_TONES KEY=1 MELODY=1 SAVE=1{% endif %}\n" + mm.group(0), disp, count=1)
+    if disp != d0:
+        changed = True
 if not changed:
     sys.exit(1)
 if out:
@@ -2310,14 +2336,26 @@ PY
 
 upgrade_outputs() {
     [ "$FORK" = 1 ] || return 0
-    local d todo=()
+    local d todo=() fets_todo=()
+    export OUT_BEEPER=0 OUT_FETS=0 OUT_MODE=""
+    [ -f "$KHOME/klipper/klippy/extras/rf_beeper.py" ] && OUT_BEEPER=1
     for d in "$KHOME/printer_data" "$KHOME"/printer_*_data; do
-        [ -f "$d/config/printer.cfg" ] && outputs_patch "$d/config" && todo+=("$d")
+        [ -f "$d/config/printer.cfg" ] || continue
+        outputs_patch "$d/config" && todo+=("$d")
+        OUT_MODE=fets outputs_patch "$d/config" && fets_todo+=("$d")
     done
-    [ ${#todo[@]} -gt 0 ] || return 0
+    [ ${#todo[@]} -gt 0 ] || [ ${#fets_todo[@]} -gt 0 ] || return 0
     head1 "Summer, 230-V-Steckdose und Mosfets"
+    [ "$OUT_BEEPER" = 1 ] || hint "Für Tastenton und Melodie braucht Klipper ein Update: in Mainsail Firmware-Update → Update starten, danach 3DArtmaker-upgrade noch einmal."
     local list=""; for d in "${todo[@]}"; do list+="  ~/${d##*/}\n"; done
-    ui_yesno "Summer und Ausgänge" "Summer und Ausgänge wie in der RF-Firmware eintragen? Der Summer piept bei Druckstart, Druckende, Pause und Fortsetzen (im Display unter Konfiguration abschaltbar). RF2000 / RF2000 v2 bekommen dazu die 230-V-Steckdose und die 24-V-Ausgänge X42 / X44 (Display: Schnelleinstellung, Mainsail: Sonstiges, M3301 / M3300).\n\n$list\nprinter.cfg, macros.cfg und rf_display.cfg werden ergänzt, schon belegte Pins ausgelassen. Vorher wird die Config gesichert, danach startet Klipper neu." || return 0
+    if [ ${#todo[@]} -gt 0 ]; then
+        ui_yesno "Summer und Ausgänge" "Summer und 230-V-Steckdose wie in der RF-Firmware eintragen? Der Summer spielt einen kurzen, leisen Ton bei jedem Tastendruck und eine Melodie am Druckende (beides im Display unter Konfiguration abschaltbar). RF2000 / RF2000 v2 bekommen die 230-V-Steckdose (Display: Schnelleinstellung, Mainsail: Sonstiges, M3301). Die Signaltöne aus 1.7.40 entfallen.\n\n$list\nprinter.cfg, macros.cfg und rf_display.cfg werden ergänzt, schon belegte Pins ausgelassen." || todo=()
+    fi
+    if [ ${#fets_todo[@]} -gt 0 ] && ui_yesno "24-V-Ausgänge" "Sind an den 24-V-Ausgängen X42 / X44 (Mosfet 1 und 2) Geräte angeschlossen? Dann kommen Schalter dafür in Mainsail und ins Display, dazu M3300 wie in der RF-Firmware." nein; then
+        OUT_FETS=1
+        for d in "${fets_todo[@]}"; do [[ " ${todo[*]} " == *" $d "* ]] || todo+=("$d"); done
+    fi
+    [ ${#todo[@]} -gt 0 ] || return 0
     local name c svc port before new f
     for d in "${todo[@]}"; do
         name=${d##*/}; c="$d/config"; port=$(moonraker_port "$d")
@@ -2329,7 +2367,7 @@ upgrade_outputs() {
         urun tar czf "$KHOME/3dartmaker-backup/config-$name-ausgaenge-$STAMP.tar.gz" -C "$d" config \
             || { warn "~/$name: Sicherung fehlgeschlagen, nichts geändert"; continue; }
         new="$WORK/outputs-$name"; rm -rf "$new"; mkdir -p "$new/neu" "$new/alt"
-        outputs_patch "$c" "$new/neu" || { warn "~/$name: Config konnte nicht angepasst werden, nichts geändert"; continue; }
+        outputs_patch "$c" "$new/neu" || { warn "~/$name: nichts zu ändern"; continue; }
         for f in "$new/neu"/*.cfg; do cp "$(rfpath "$c" "${f##*/}")" "$new/alt/"; done
         chmod a+x "$WORK"; chmod -R a+rX "$new"
         before=$(klipper_state "$port")
