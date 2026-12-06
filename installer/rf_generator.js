@@ -224,8 +224,8 @@ function readmeFor(st) {
 const MOFF = { rf1000: [33.9, 0.1], rf2000: [33.9, 0.1], rf2000v2: [33.6, 0] };
 // DMS-Vorgaben je Firmware: Klipper in LCP_READ-Einheiten, Marlin in Digits der RF-Firmware
 const DMS_DEF = {
-  klipper: { eon: true, emin: -6000, emax: 6000, fon: true, fmin: 4000, fmax: 5000, fpct: -30, vpct: -30 },
-  marlin:  { eon: true, emin: -11000, emax: 11000, fon: true, fmin: 770, fmax: 1540, fpct: -30, vpct: -30 }
+  klipper: { eon: true, emin: -6000, emax: 6000, fon: true, fmin: 4000, fmax: 6000, fpct: -30, vpct: -30 },
+  marlin:  { eon: true, emin: -11000, emax: 11000, fon: true, fmin: 7700, fmax: 11000, fpct: -30, vpct: -30 }
 };
 const MMODEL = { rf1000: 'RF_MODEL_RF1000', rf2000: 'RF_MODEL_RF2000', rf2000v2: 'RF_MODEL_RF2000V2' };
 const MREPO = 'https://github.com/Dennis02121978/Marlin-RFxxxx';
@@ -258,8 +258,8 @@ function marlinBlock(s) {
     d(true, 'RF_EMERGENCY_PAUSE_MAX', I(g ? s.emax : 0), 'digits, 0 = off (M3075 H)'),
     d(true, 'RF_FLOW_COMP_FLOW_PERCENT', I(g ? s.fpct : 0), '%, 0 = off (M3911 S)'),
     d(true, 'RF_FLOW_COMP_FEED_PERCENT', I(g ? s.vpct : 0), '%, 0 = off (M3911 F)'),
-    d(true, 'RF_FLOW_COMP_MIN', I(s.fmin || 770), 'digits (M3911 L)'),
-    d(true, 'RF_FLOW_COMP_MAX', I(s.fmax || 1540), 'digits (M3911 H)'),
+    d(true, 'RF_FLOW_COMP_MIN', I(s.fmin || 7700), 'digits (M3911 L)'),
+    d(true, 'RF_FLOW_COMP_MAX', I(s.fmax || 11000), 'digits (M3911 H)'),
     '// ==== END RF CONFIG CREATOR ===='
   ].join('\n');
 }
@@ -299,6 +299,8 @@ function buildMarlinReadme(s) {
     s.dual ? `   Duesenversatz pruefen: M218 T1 X${fmt(s.offx)} Y${fmt(s.offy)} ist eingestellt, mit Testdruck kontrollieren.` : '',
     '',
     'Host-Verbindung: 250000 Baud, Firmware-Typ Marlin.',
+    'Mit OctoPrint: Plugins 3DArtmaker-EEPROM-Renkforce (Filament, Duese, Sense Offset ...) und 3DArtmaker-Heatmap-Renkforce (Heatmap),',
+    '  Anleitung: https://3d-artmaker.de/viewtopic.php?t=98',
     `Ohne eigene Werte gibt es fertige Firmware unter ${MREPO}/releases/latest`,
     '',
     'Ohne Gewaehr. Alle Werte vor dem ersten Start pruefen, die ersten Bewegungen mit der Hand am Hauptschalter.',
@@ -2076,7 +2078,7 @@ const FORM_DEFAULTS = {
  "v:esamp": "5",
  "c:fon": true,
  "v:fmin": "4000",
- "v:fmax": "5000",
+ "v:fmax": "6000",
  "v:fpct": "-30",
  "v:vpct": "-30",
  "v:fminz": "0.2",

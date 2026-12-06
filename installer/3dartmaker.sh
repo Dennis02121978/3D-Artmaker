@@ -2700,6 +2700,70 @@ upgrade_flowcomp() {
     done
 }
 
+# Flusskompensation erst ab 4000 bis 6000 (wie RF Repetier: 70 % der Notfall-Pause bis Notfall-Pause).
+# 400..800 lag mitten in der normalen Druckkraft (600..900) und drosselte jeden Druck.
+ft_get() {          # $1 printer.cfg, $2 Schluessel -> Wert im Abschnitt [rf1000_pressure_guard]
+    sed -n "/^\[rf1000_pressure_guard\]/,/^\[/s/^$2:[[:space:]]*\([-0-9.]*\)[[:space:]]*\$/\1/p" "$1" | head -1
+}
+ft_old() {          # $1 printer.cfg: alte Vorgabe 400/800 oder 4000/5000
+    local a b; a=$(ft_get "$1" flow_min); b=$(ft_get "$1" flow_max); a=${a%.0}; b=${b%.0}
+    { [ "$a" = 400 ] && [ "$b" = 800 ]; } || { [ "$a" = 4000 ] && [ "$b" = 5000 ]; }
+}
+ft_var_old() {      # $1 rf_variables.cfg: rf_flow_min/rf_flow_max 400/800 oder 4000/5000
+    [ -f "$1" ] || return 1
+    { grep -Eqs '^rf_flow_min[[:space:]]*=[[:space:]]*400(\.0)?[[:space:]]*$' "$1" && grep -Eqs '^rf_flow_max[[:space:]]*=[[:space:]]*800(\.0)?[[:space:]]*$' "$1"; } \
+        || { grep -Eqs '^rf_flow_min[[:space:]]*=[[:space:]]*4000(\.0)?[[:space:]]*$' "$1" && grep -Eqs '^rf_flow_max[[:space:]]*=[[:space:]]*5000(\.0)?[[:space:]]*$' "$1"; }
+}
+upgrade_flowthr() {
+    local d c r todo=() list="" f v item act name svc port before
+    for d in "$KHOME/printer_data" "$KHOME"/printer_*_data; do
+        c="$d/config"; r=$(rfdir "$c"); [ -f "$c/printer.cfg" ] || continue
+        f=0; v=0
+        ft_old "$c/printer.cfg" && f=1
+        ft_var_old "$r/rf_variables.cfg" && v=1
+        [ "$f$v" = 00 ] && continue
+        todo+=("$d:$f$v"); list+="  ~/${d##*/}: flow_min/flow_max $(ft_get "$c/printer.cfg" flow_min)/$(ft_get "$c/printer.cfg" flow_max) → 4000/6000\n"
+    done
+    [ ${#todo[@]} -gt 0 ] || return 0
+    head1 "DMS-Flusskompensation: Schwellen"
+    ui_yesno "Flusskompensation" "Beim normalen Drucken drückt die Düse schon mit 600 bis 900. Die Flusskompensation wirkte ab 400 und voll ab 800, also fast immer: Fluss und Tempo liefen dauerhaft bei etwa 75 %, zu wenig Material, schlechte Oberfläche. Neu wie in der RF-Repetier-Firmware: sie wirkt erst ab 4000 bis 6000 (70 % der Notfall-Pause bis zur Notfall-Pause), also nur, wenn die Düse wirklich schabt oder verstopft.\n\n$list\nSelbst eingestellte andere Werte bleiben. Vorher wird die Config gesichert, danach startet Klipper neu." || return 0
+    for item in "${todo[@]}"; do
+        d=${item%:*}; act=${item##*:}
+        name=${d##*/}; c="$d/config"; r=$(rfdir "$c"); port=$(moonraker_port "$d")
+        if printer_busy "$port"; then warn "~/$name: Der Drucker arbeitet gerade ($BUSY_WHY), übersprungen. Bitte später noch einmal."; continue; fi
+        svc=$(klipper_service_for "$d") || { warn "~/$name: Klipper-Dienst nicht gefunden, übersprungen"; continue; }
+        if [ "$PROBE" = 1 ]; then say "  [Probe] ~/$name: Flusskompensation 4000/6000 ($act), $svc neu starten"; continue; fi
+        need_sudo
+        urun mkdir -p "$KHOME/3dartmaker-backup"
+        urun tar czf "$KHOME/3dartmaker-backup/config-$name-flowthr-$STAMP.tar.gz" -C "$d" config \
+            || { warn "~/$name: Sicherung fehlgeschlagen, nichts geändert"; continue; }
+        rm -rf "$WORK/ft.alt" "$WORK/ft.neu"; mkdir -p "$WORK/ft.alt" "$WORK/ft.neu"
+        cp "$c/printer.cfg" "$WORK/ft.alt/printer.cfg"
+        [ -f "$r/rf_variables.cfg" ] && cp "$r/rf_variables.cfg" "$WORK/ft.alt/rf_variables.cfg"
+        chmod a+rx "$WORK" "$WORK/ft.alt" "$WORK/ft.neu"; chmod a+r "$WORK"/ft.alt/*
+        before=$(klipper_state "$port")
+        if [ "${act:0:1}" = 1 ]; then
+            sed '/^\[rf1000_pressure_guard\]/,/^\[/{s/^flow_min:.*/flow_min: 4000/;s/^flow_max:.*/flow_max: 6000/;}' \
+                "$WORK/ft.alt/printer.cfg" > "$WORK/ft.neu/printer.cfg"
+            chmod a+r "$WORK"/ft.neu/*; urun cp -f "$WORK/ft.neu/printer.cfg" "$c/printer.cfg"
+        fi
+        if [ "${act:1:1}" = 1 ]; then
+            sed -E 's/^rf_flow_min[[:space:]]*=.*/rf_flow_min = 4000/;s/^rf_flow_max[[:space:]]*=.*/rf_flow_max = 6000/' \
+                "$WORK/ft.alt/rf_variables.cfg" > "$WORK/ft.neu/rf_variables.cfg"
+            chmod a+r "$WORK"/ft.neu/*; urun cp -f "$WORK/ft.neu/rf_variables.cfg" "$r/rf_variables.cfg"
+        fi
+        run sudo systemctl restart "$svc"
+        if klipper_wait "$port"; then ok "~/$name: Flusskompensation 4000/6000, $svc neu gestartet"
+        elif [ "$before" = ready ]; then
+            urun cp -f "$WORK/ft.alt/printer.cfg" "$c/printer.cfg"
+            [ -f "$WORK/ft.alt/rf_variables.cfg" ] && urun cp -f "$WORK/ft.alt/rf_variables.cfg" "$r/rf_variables.cfg"
+            run sudo systemctl restart "$svc"
+            warn "~/$name: Klipper wurde nicht bereit, die alte Config ist wieder eingespielt"
+        else warn "~/$name: geändert. Klipper war schon vorher nicht bereit, bitte in Mainsail prüfen."; fi
+        rm -rf "$WORK/ft.alt" "$WORK/ft.neu"
+    done
+}
+
 upgrade_zofs() {
     local d todo=() list=""
     for d in "$KHOME/printer_data" "$KHOME"/printer_*_data; do
@@ -2986,6 +3050,7 @@ do_upgrade() {
     upgrade_klonsperre
     upgrade_klonsense
     upgrade_flowcomp
+    upgrade_flowthr
     upgrade_zofs
     upgrade_hotz
     upgrade_scroll
@@ -3028,7 +3093,7 @@ do_install() {
     apply_config
     restart_klipper
     # Behaltene Config: den Z-Max-Endstop dazu eintragen (RF2000 / RF2000 v2)
-    [ "$CONFIG_CHOICE" = keep ] && { upgrade_rfdir; upgrade_zmax; upgrade_output_macro; upgrade_zvel; upgrade_extrude; upgrade_m600; upgrade_zjog; upgrade_klon; upgrade_klonsperre; upgrade_klonsense; upgrade_flowcomp; upgrade_zofs; upgrade_hotz; upgrade_scroll; upgrade_keystep; upgrade_hbscan; upgrade_outputs; }
+    [ "$CONFIG_CHOICE" = keep ] && { upgrade_rfdir; upgrade_zmax; upgrade_output_macro; upgrade_zvel; upgrade_extrude; upgrade_m600; upgrade_zjog; upgrade_klon; upgrade_klonsperre; upgrade_klonsense; upgrade_flowcomp; upgrade_flowthr; upgrade_zofs; upgrade_hotz; upgrade_scroll; upgrade_keystep; upgrade_hbscan; upgrade_outputs; }
     upgrade_hotend
     install_theme
     install_commands

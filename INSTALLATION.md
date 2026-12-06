@@ -737,6 +737,12 @@ Beim Dual können die beiden Hotends verschiedenes Filament haben, zum Beispiel 
 
 Ältere Configs rechnen die Prime Line weiter mit festen Werten. Für ein anderes Filament rechts trägst du den Durchmesser in `[extruder1]` ein oder erzeugst die Config neu.
 
+### DMS-Flusskompensation: wirkt erst ab 4000 (ab 1.7.44)
+
+Beim normalen Drucken drückt die Düse schon mit 600 bis 900. Die Flusskompensation wirkte ab `flow_min: 400` und voll ab `flow_max: 800`, also fast immer: Fluss und Tempo liefen bei −30 % dauerhaft bei etwa 75 %, das Teil bekam zu wenig Material und die Oberfläche wurde schlecht. Im Klon-Druck ist die Kompensation aus, darum sah der Klon-Druck besser aus. Neue Vorgabe wie in der RF-Repetier-Firmware: **`flow_min: 4000`, `flow_max: 6000`** (70 % der Notfall-Pause bis zur Notfall-Pause). Die Kompensation greift jetzt nur, wenn die Düse wirklich schabt oder verstopft.
+
+**Vorhandene Configs:** `3DArtmaker-upgrade` fragt nach und setzt `flow_min` / `flow_max` (auch die im Display gespeicherten Werte in `rf_variables.cfg`) nur dann auf 4000 / 6000, wenn dort noch 400 / 800 oder 4000 / 5000 steht. Selbst eingestellte Werte bleiben. Vorher wird die Config gesichert. Läuft gerade ein Druck, überspringt es den Drucker. Sofort und ohne Neustart: `RF_FLOW_COMP MIN=4000 MAX=6000`.
+
 ### DMS-Flusskompensation: Vorgabe −30 %, im Klon-Druck aus (ab 1.7.43)
 
 `flow_percent` und `feed_percent` in `[rf1000_pressure_guard]` standen auf **+30**. Positiv heißt: Drückt die Düse stärker, gibt Klipper mehr Material und fährt schneller, dadurch steigt die Kraft weiter. Im Klon-Druck drücken zwei Düsen, die Kraft ist etwa doppelt so hoch, und die Kompensation wirkte sofort voll (130 % Fluss und Tempo). Neue Vorgabe **−30 / −30**: bei hoher Kraft weniger Material und langsamer. Solange der Klon-Druck an ist, schaltet die `klon.cfg` die Kompensation aus und danach mit den alten Werten wieder an.
