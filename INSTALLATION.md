@@ -10,7 +10,7 @@ Der Installer prüft dein System, stellt dieselben Fragen wie der [Config Creato
 
 ```bash
 cd ~
-wget -q --show-progress -O 3dartmaker-install.sh https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.43/3dartmaker-install.sh
+wget -q --show-progress -O 3dartmaker-install.sh https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.44/3dartmaker-install.sh
 echo "52cb5416fa317406d196ed294c8fa608826fa6bf5a0c95153e3f7109092684af  3dartmaker-install.sh" | sha256sum -c
 bash 3dartmaker-install.sh
 ```
@@ -268,13 +268,13 @@ PRINT_END
 
 ```bash
 cd ~
-wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.43/skipr-filament_1.7.43_all.deb
+wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.44/skipr-filament_1.7.44_all.deb
 ```
 
 **2. Datei prüfen:**
 
 ```bash
-echo "2b50e2ecc1c07cd0ae0118a950f34b031e0bba1d49dcd78a659d308c02958887  skipr-filament_1.7.43_all.deb" | sha256sum -c
+echo "2a1ad8470e91a1fc136913ead07c2e1ad6d6bc7314918704fb584567de6e477d  skipr-filament_1.7.44_all.deb" | sha256sum -c
 ```
 
 Am Ende der Ausgabe muss `OK` stehen. Steht dort etwas anderes, installiere nicht weiter.
@@ -283,7 +283,7 @@ Am Ende der Ausgabe muss `OK` stehen. Steht dort etwas anderes, installiere nich
 
 ```bash
 sudo apt update
-sudo apt install ./skipr-filament_1.7.43_all.deb
+sudo apt install ./skipr-filament_1.7.44_all.deb
 ```
 
 Wird nach einem Passwort gefragt, gib es noch einmal ein. Kommt eine Frage mit `J/n` oder `Y/n`, drücke `J` oder `Y` und dann Enter.
@@ -303,13 +303,13 @@ Wird nach einem Passwort gefragt, gib es noch einmal ein. Kommt eine Frage mit `
 
 ```bash
 cd ~
-wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.43/skipr-update_1.7.43_all.deb
+wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.44/skipr-update_1.7.44_all.deb
 ```
 
 **2. Datei prüfen:**
 
 ```bash
-echo "5c7d5f78dcff36232f09bad8984424bc47457867eb91576400f1bca9a6c2671f  skipr-update_1.7.43_all.deb" | sha256sum -c
+echo "7b4291dfe78d4c955b5f18098bd9dfe4dd1b10f35126c52a827e4738a6e85c9e  skipr-update_1.7.44_all.deb" | sha256sum -c
 ```
 
 Am Ende der Ausgabe muss `OK` stehen. Steht dort etwas anderes, installiere nicht weiter.
@@ -318,7 +318,7 @@ Am Ende der Ausgabe muss `OK` stehen. Steht dort etwas anderes, installiere nich
 
 ```bash
 sudo apt update
-sudo apt install ./skipr-update_1.7.43_all.deb
+sudo apt install ./skipr-update_1.7.44_all.deb
 ```
 
 Wird nach einem Passwort gefragt, gib es noch einmal ein. Kommt eine Frage mit `J/n` oder `Y/n`, drücke `J` oder `Y` und dann Enter. Das kann ein paar Minuten dauern.
@@ -348,13 +348,13 @@ Dieses Paket gehört zu Boards mit **ATmega2560**. Pro Drucker kannst du nur ein
 
 ```bash
 cd ~
-wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.43/rf-update_1.7.43_all.deb
+wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.44/rf-update_1.7.44_all.deb
 ```
 
 **2. Datei prüfen:**
 
 ```bash
-echo "a5cb4bc0bd10f0d7eeb0de15071beca48accce7d95eec03538903fa37e2788e4  rf-update_1.7.43_all.deb" | sha256sum -c
+echo "21d2c9e93847eeea1a3c1d5f12de0ddc3c9047e49169361ff327c176c14cddfe  rf-update_1.7.44_all.deb" | sha256sum -c
 ```
 
 Am Ende der Ausgabe muss `OK` stehen. Steht dort etwas anderes, installiere nicht weiter.
@@ -363,7 +363,7 @@ Am Ende der Ausgabe muss `OK` stehen. Steht dort etwas anderes, installiere nich
 
 ```bash
 sudo apt update
-sudo apt install ./rf-update_1.7.43_all.deb
+sudo apt install ./rf-update_1.7.44_all.deb
 ```
 
 Wird nach einem Passwort gefragt, gib es noch einmal ein. Kommt eine Frage mit `J/n` oder `Y/n`, drücke `J` oder `Y` und dann Enter.
@@ -415,13 +415,13 @@ Mit dem Paket **rf-multi** laufen bis zu 4 Drucker an einem Raspberry Pi. Jeder 
 
 ```bash
 cd ~
-wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.43/rf-multi_1.7.43_all.deb
+wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.44/rf-multi_1.7.44_all.deb
 ```
 
 **2. Datei prüfen:**
 
 ```bash
-echo "b0ead5ff2748cf25b6c444748cf87a725d2fa31401b4a8ce69e76f2c596669b1  rf-multi_1.7.43_all.deb" | sha256sum -c
+echo "19311107d49658ae90014df9ccbd49f7bacca6e676ff7027167a5bb2519d9526  rf-multi_1.7.44_all.deb" | sha256sum -c
 ```
 
 Am Ende der Ausgabe muss `OK` stehen.
@@ -429,7 +429,7 @@ Am Ende der Ausgabe muss `OK` stehen.
 **3. Installieren:**
 
 ```bash
-sudo apt install ./rf-multi_1.7.43_all.deb
+sudo apt install ./rf-multi_1.7.44_all.deb
 ```
 
 **4. Weiteren Drucker einrichten:**
@@ -470,13 +470,13 @@ Einen Drucker wieder entfernen: `sudo rf-multi remove RF2000`. Der Ordner mit Co
 
 ```bash
 cd ~
-wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.43/skipr-bootlogo_1.7.43_all.deb
+wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.44/skipr-bootlogo_1.7.44_all.deb
 ```
 
 **2. Datei prüfen:**
 
 ```bash
-echo "d5aa881df5c21b3bfbb1c2987f54bd8fdb8f728c6c35902830afa9976f30eedd  skipr-bootlogo_1.7.43_all.deb" | sha256sum -c
+echo "a2add94d1b167f6f2fad90d3ee81949c6a62c356c34b46be5a9fd87b2c4338e7  skipr-bootlogo_1.7.44_all.deb" | sha256sum -c
 ```
 
 Am Ende der Ausgabe muss `OK` stehen. Steht dort etwas anderes, installiere nicht weiter.
@@ -485,7 +485,7 @@ Am Ende der Ausgabe muss `OK` stehen. Steht dort etwas anderes, installiere nich
 
 ```bash
 sudo apt update
-sudo apt install ./skipr-bootlogo_1.7.43_all.deb
+sudo apt install ./skipr-bootlogo_1.7.44_all.deb
 ```
 
 Wird nach einem Passwort gefragt, gib es noch einmal ein. Kommt eine Frage mit `J/n` oder `Y/n`, drücke `J` oder `Y` und dann Enter.
@@ -510,13 +510,13 @@ Dieses Paket ist für den Raspberry Pi. Das Display muss schon funktionieren, da
 
 ```bash
 cd ~
-wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.43/rf-bootlogo_1.7.43_all.deb
+wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.44/rf-bootlogo_1.7.44_all.deb
 ```
 
 **2. Datei prüfen:**
 
 ```bash
-echo "995ba39c37459b78c13cec6715aca465423be0981484d122fa68e108a4813194  rf-bootlogo_1.7.43_all.deb" | sha256sum -c
+echo "babc43ca52c2ea97d14871685f27facecde4b381de05adca9f4a08b3dafb1cfa  rf-bootlogo_1.7.44_all.deb" | sha256sum -c
 ```
 
 Am Ende der Ausgabe muss `OK` stehen. Steht dort etwas anderes, installiere nicht weiter.
@@ -525,7 +525,7 @@ Am Ende der Ausgabe muss `OK` stehen. Steht dort etwas anderes, installiere nich
 
 ```bash
 sudo apt update
-sudo apt install ./rf-bootlogo_1.7.43_all.deb
+sudo apt install ./rf-bootlogo_1.7.44_all.deb
 ```
 
 Wird nach einem Passwort gefragt, gib es noch einmal ein. Kommt eine Frage mit `J/n` oder `Y/n`, drücke `J` oder `Y` und dann Enter. Dein Drucker lädt dabei ImageMagick nach, das dauert einen Moment.
@@ -560,13 +560,13 @@ Dieses Paket fügt Mainsail links den Menüpunkt **System Terminal** hinzu. Dort
 
 ```bash
 cd ~
-wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.43/rf-terminal_1.7.43_all.deb
+wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.44/rf-terminal_1.7.44_all.deb
 ```
 
 **2. Datei prüfen:**
 
 ```bash
-echo "2cfebdda4130e894f1c6c668fde9ea412fce40e840dd44a5d8649740dcee994a  rf-terminal_1.7.43_all.deb" | sha256sum -c
+echo "1970bf6ef635037ec9b45d96567a1e0a9bc90b3bd0dd65ddb373e0bff6792c8d  rf-terminal_1.7.44_all.deb" | sha256sum -c
 ```
 
 Am Ende der Ausgabe muss `OK` stehen. Steht dort etwas anderes, installiere nicht weiter.
@@ -574,7 +574,7 @@ Am Ende der Ausgabe muss `OK` stehen. Steht dort etwas anderes, installiere nich
 **3. Installieren:**
 
 ```bash
-sudo apt install ./rf-terminal_1.7.43_all.deb
+sudo apt install ./rf-terminal_1.7.44_all.deb
 ```
 
 **Geklappt?** Am Ende steht `System-Terminal ist installiert`.
@@ -612,7 +612,7 @@ Die Seiten **Firmware-Update** und **System Terminal** haben dieselben Farben:
 
 ```bash
 cd ~
-wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.43/mainsail-theme.tar.gz
+wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.44/mainsail-theme.tar.gz
 echo "5d7ad6ff52b876131a022efe0971dd61a41a2fad01a0eea5a32c404940136d3e  mainsail-theme.tar.gz" | sha256sum -c
 tar xzf mainsail-theme.tar.gz -C ~/printer_data/config/
 ```
@@ -774,7 +774,7 @@ Die Vorgabe für `force_threshold` in `[z_sense_offset]` ist jetzt **2500** (vor
 Von 1.7.32 bis 1.7.35 lief das Menü im System Terminal ohne steuerndes Terminal. sudo konnte dort nicht nach dem Passwort fragen. `3DArtmaker-upgrade` zeigte dann immer wieder „Neue Installer-Version … wird geladen“, und nach vielen Versuchen kam „Neueste Version nicht gefunden“ (Limit von GitHub erreicht). So kommst du heraus: mit `Strg+C` abbrechen oder die Seite schließen. Dann im System Terminal Punkt **k** wählen und eingeben:
 
 ```bash
-curl -fsSL -o /tmp/3dartmaker-install.sh https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.43/3dartmaker-install.sh
+curl -fsSL -o /tmp/3dartmaker-install.sh https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.44/3dartmaker-install.sh
 bash /tmp/3dartmaker-install.sh upgrade
 ```
 
