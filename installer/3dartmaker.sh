@@ -2533,6 +2533,68 @@ open(sys.argv[2], 'w').writelines(res)
 PY
 }
 
+# Ab 1.7.42: Sense Offset Vorgabe 2500 (vorher 4000), im Klon-Druck eigene Schwelle (4000 bei 1,75 mm,
+# 4200 bei 2,85 / 3 mm Filament, _KLON_SENSE in der klon.cfg). klon.cfg ohne _KLON_SENSE wird erneuert
+# (variable_gap bleibt), force_threshold nur geändert, wenn noch die alte Vorgabe 4000 drinsteht.
+upgrade_klonsense() {
+    local d c r todo=() list="" ft k t
+    for d in "$KHOME/printer_data" "$KHOME"/printer_*_data; do
+        c="$d/config"; r=$(rfdir "$c"); [ -f "$c/printer.cfg" ] || continue
+        k=0; t=0
+        if has_inc "$c/printer.cfg" klon.cfg && [ -f "$r/klon.cfg" ] && ! grep -qs '_KLON_SENSE' "$r/klon.cfg"; then k=1; fi
+        ft=$(sed -n '/^\[z_sense_offset\]/,/^\[/s/^force_threshold:[[:space:]]*\([0-9]*\).*/\1/p' "$c/printer.cfg" | head -1)
+        [ "$ft" = 4000 ] && t=1
+        [ $k = 1 ] || [ $t = 1 ] || continue
+        todo+=("$d:$k$t")
+        list+="  ~/${d##*/}:"
+        [ $t = 1 ] && list+=" Sense Offset Schwelle 4000 → 2500"
+        [ $k = 1 ] && { [ $t = 1 ] && list+=","; list+=" klon.cfg mit Klon-Schwelle erneuern"; }
+        list+="\n"
+    done
+    [ ${#todo[@]} -gt 0 ] || return 0
+    head1 "Sense Offset: neue Vorgabe und Klon-Schwelle"
+    ui_yesno "Sense Offset" "Die Vorgabe für die Sense-Offset-Schwelle ist jetzt 2500 statt 4000. Im Klon-Druck drücken zwei Düsen auf das Bett, dort gilt eine eigene Schwelle: 4000 bei 1,75 mm und 4200 bei 2,85 / 3 mm Filament.\n\n$list\nEine selbst eingestellte Schwelle (nicht 4000) bleibt, wie sie ist. Vorher wird die Config gesichert, danach startet Klipper neu." || return 0
+    prepare_generator
+    gen static klon "$WORK/klon.cfg" >/dev/null 2>>"$LOG" || { warn "klon.cfg konnte nicht erzeugt werden"; return 0; }
+    local item act name svc port before gap
+    for item in "${todo[@]}"; do
+        d=${item%:*}; act=${item##*:}
+        name=${d##*/}; c="$d/config"; r=$(rfdir "$c"); port=$(moonraker_port "$d")
+        if printer_busy "$port"; then warn "~/$name: Der Drucker arbeitet gerade ($BUSY_WHY), übersprungen. Bitte später noch einmal."; continue; fi
+        svc=$(klipper_service_for "$d") || { warn "~/$name: Klipper-Dienst nicht gefunden, übersprungen"; continue; }
+        if [ "$PROBE" = 1 ]; then say "  [Probe] ~/$name: Sense Offset anpassen ($act), $svc neu starten"; continue; fi
+        need_sudo
+        urun mkdir -p "$KHOME/3dartmaker-backup"
+        urun tar czf "$KHOME/3dartmaker-backup/config-$name-klonsense-$STAMP.tar.gz" -C "$d" config \
+            || { warn "~/$name: Sicherung fehlgeschlagen, nichts geändert"; continue; }
+        cp "$c/printer.cfg" "$WORK/kz.printer.alt" || continue
+        [ -f "$r/klon.cfg" ] && cp "$r/klon.cfg" "$WORK/kz.klon.alt"
+        chmod a+x "$WORK"; chmod a+r "$WORK"/kz.* "$WORK/klon.cfg"
+        before=$(klipper_state "$port")
+        if [ "${act:1:1}" = 1 ]; then
+            sed '/^\[z_sense_offset\]/,/^\[/s/^force_threshold:[[:space:]]*4000[[:space:]]*$/force_threshold: 2500/' "$WORK/kz.printer.alt" > "$WORK/kz.printer.neu"
+            chmod a+r "$WORK/kz.printer.neu"
+            urun cp -f "$WORK/kz.printer.neu" "$c/printer.cfg"
+        fi
+        if [ "${act:0:1}" = 1 ]; then
+            gap=$(sed -n 's/^variable_gap:[[:space:]]*\([0-9.]*\).*/\1/p' "$WORK/kz.klon.alt" | head -1)
+            if [ -n "$gap" ]; then sed "s/^variable_gap:.*/variable_gap: $gap/" "$WORK/klon.cfg" > "$WORK/kz.klon.neu"
+            else cp "$WORK/klon.cfg" "$WORK/kz.klon.neu"; fi
+            chmod a+r "$WORK/kz.klon.neu"
+            urun cp -f "$WORK/kz.klon.neu" "$r/klon.cfg"
+        fi
+        run sudo systemctl restart "$svc"
+        if klipper_wait "$port"; then ok "~/$name: Sense Offset angepasst, $svc neu gestartet"
+        elif [ "$before" = ready ]; then
+            urun cp -f "$WORK/kz.printer.alt" "$c/printer.cfg"
+            [ -f "$WORK/kz.klon.alt" ] && urun cp -f "$WORK/kz.klon.alt" "$r/klon.cfg"
+            run sudo systemctl restart "$svc"
+            warn "~/$name: Klipper wurde nicht bereit, die alte Config ist wieder eingespielt"
+        else warn "~/$name: geändert. Klipper war schon vorher nicht bereit, bitte in Mainsail prüfen."; fi
+        rm -f "$WORK"/kz.*
+    done
+}
+
 upgrade_zofs() {
     local d todo=() list=""
     for d in "$KHOME/printer_data" "$KHOME"/printer_*_data; do
@@ -2817,6 +2879,7 @@ do_upgrade() {
     upgrade_zjog
     upgrade_klon
     upgrade_klonsperre
+    upgrade_klonsense
     upgrade_zofs
     upgrade_hotz
     upgrade_scroll
@@ -2859,7 +2922,7 @@ do_install() {
     apply_config
     restart_klipper
     # Behaltene Config: den Z-Max-Endstop dazu eintragen (RF2000 / RF2000 v2)
-    [ "$CONFIG_CHOICE" = keep ] && { upgrade_rfdir; upgrade_zmax; upgrade_output_macro; upgrade_zvel; upgrade_extrude; upgrade_m600; upgrade_zjog; upgrade_klon; upgrade_klonsperre; upgrade_zofs; upgrade_hotz; upgrade_scroll; upgrade_keystep; upgrade_hbscan; upgrade_outputs; }
+    [ "$CONFIG_CHOICE" = keep ] && { upgrade_rfdir; upgrade_zmax; upgrade_output_macro; upgrade_zvel; upgrade_extrude; upgrade_m600; upgrade_zjog; upgrade_klon; upgrade_klonsperre; upgrade_klonsense; upgrade_zofs; upgrade_hotz; upgrade_scroll; upgrade_keystep; upgrade_hbscan; upgrade_outputs; }
     upgrade_hotend
     install_theme
     install_commands

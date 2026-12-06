@@ -25,7 +25,7 @@ Alle Dateien außer der `printer.cfg` liegen im Unterordner `3D-Artmaker-RF`. `r
 | Filament | 2,85 mm | 1,75 mm |
 | Prime Line (Y3 nach links, Y4 zurück) | E4,9 / E9,4 / E14 | E13 / E25 / E37 |
 | Sperrbereich vorne im Slicer | 15 mm (`0x0,210x0,210x15,0x15`) | 15 mm |
-| Sense Offset Schwelle | 4000 (Vorgabe) | 500 (am Drucker eingestellt) |
+| Sense Offset Schwelle | 2500 (Vorgabe, Klon-Druck 4200) | 2500 (Vorgabe, Klon-Druck 4000) |
 
 Z max ist beim RF1000 und RF2000 190 mm (RF2000 v2: 180 mm): Beim Homing fährt Klipper Z zuerst von der Düse weg (`z_hop`), dafür bleiben 10 mm Reserve unter dem Fahrweg von 200 mm. `PRINT_END` fährt deshalb nur bis 185 mm.
 
