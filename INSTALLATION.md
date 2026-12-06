@@ -737,6 +737,12 @@ Beim Dual können die beiden Hotends verschiedenes Filament haben, zum Beispiel 
 
 Ältere Configs rechnen die Prime Line weiter mit festen Werten. Für ein anderes Filament rechts trägst du den Durchmesser in `[extruder1]` ein oder erzeugst die Config neu.
 
+### DMS-Flusskompensation: nur Minus (ab 1.7.45)
+
+Die Flusskompensation gibt bei hoher Kraft nur noch weniger Material und fährt langsamer, nie mehr oder schneller. `dFlow` und `dFeed` im Display gehen bis 0 (= aus). `RF_FLOW_COMP FLOW=30` und `flow_percent: 30` zählen als −30. Das macht das Modul `rf1000_pressure_guard` aus dem RF-Fork (Klipper-Stand vom 06.12.2026 abends, kommt mit **Firmware-Update** in Mainsail oder mit `3DArtmaker-upgrade`).
+
+**Vorhandene Configs:** `3DArtmaker-upgrade` fragt nach, stellt die Display-Menüs auf höchstens 0 und macht positive Werte in `printer.cfg` und im Display-Speicher (`rf_variables.cfg`) negativ. Vorher wird die Config gesichert.
+
 ### DMS-Flusskompensation: wirkt erst ab 4000 (ab 1.7.44)
 
 Beim normalen Drucken drückt die Düse schon mit 600 bis 900. Die Flusskompensation wirkte ab `flow_min: 400` und voll ab `flow_max: 800`, also fast immer: Fluss und Tempo liefen bei −30 % dauerhaft bei etwa 75 %, das Teil bekam zu wenig Material und die Oberfläche wurde schlecht. Im Klon-Druck ist die Kompensation aus, darum sah der Klon-Druck besser aus. Neue Vorgabe wie in der RF-Repetier-Firmware: **`flow_min: 4000`, `flow_max: 6000`** (70 % der Notfall-Pause bis zur Notfall-Pause). Die Kompensation greift jetzt nur, wenn die Düse wirklich schabt oder verstopft.

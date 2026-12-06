@@ -2764,6 +2764,64 @@ upgrade_flowthr() {
     done
 }
 
+# Flusskompensation nur Minus: Display-Menue dFlow/dFeed bis 0, positive Werte werden negativ.
+fn_menu_awk='/^\[menu rf conf dms flow d[fv]\]/{f=1} /^\[/{if($0!~/^\[menu rf conf dms flow d[fv]\]/)f=0} {if(f && $0=="input_max: 99") print "input_max: 0"; else print}'
+fn_menu_old() { [ -f "$1" ] && awk '/^\[menu rf conf dms flow d[fv]\]/{f=1;next} /^\[/{f=0} f && $0=="input_max: 99"{x=1} END{exit !x}' "$1"; }
+fn_cfg_pos() {      # $1 printer.cfg: flow_percent oder feed_percent positiv
+    local a b; a=$(ft_get "$1" flow_percent); b=$(ft_get "$1" feed_percent)
+    case "$a" in [1-9]*) return 0 ;; esac; case "$b" in [1-9]*) return 0 ;; esac; return 1
+}
+fn_var_pos() { [ -f "$1" ] && grep -Eqs '^rf_(flow|feed)_percent[[:space:]]*=[[:space:]]*[1-9]' "$1"; }
+upgrade_flowneg() {
+    local d c r todo=() list="" a item act name svc port before
+    for d in "$KHOME/printer_data" "$KHOME"/printer_*_data; do
+        c="$d/config"; r=$(rfdir "$c"); [ -f "$c/printer.cfg" ] || continue
+        a=""; fn_menu_old "$r/rf_display.cfg" && a+=m; fn_cfg_pos "$c/printer.cfg" && a+=p; fn_var_pos "$r/rf_variables.cfg" && a+=v
+        [ -n "$a" ] || continue
+        todo+=("$d:$a"); list+="  ~/${d##*/}\n"
+    done
+    [ ${#todo[@]} -gt 0 ] || return 0
+    head1 "DMS-Flusskompensation: nur Minus"
+    ui_yesno "Flusskompensation" "Die Flusskompensation soll bei hoher Kraft nur weniger Material geben und langsamer fahren, nie mehr oder schneller. dFlow/dFeed im Display gehen deshalb nur noch bis 0, positive Werte in printer.cfg und im Display-Speicher werden negativ (30 → −30). Das Klipper-Modul aus dem RF-Fork macht das ab jetzt ohnehin selbst.\n\n$list\nVorher wird die Config gesichert, danach startet Klipper neu." || return 0
+    for item in "${todo[@]}"; do
+        d=${item%:*}; act=${item##*:}
+        name=${d##*/}; c="$d/config"; r=$(rfdir "$c"); port=$(moonraker_port "$d")
+        if printer_busy "$port"; then warn "~/$name: Der Drucker arbeitet gerade ($BUSY_WHY), übersprungen. Bitte später noch einmal."; continue; fi
+        svc=$(klipper_service_for "$d") || { warn "~/$name: Klipper-Dienst nicht gefunden, übersprungen"; continue; }
+        if [ "$PROBE" = 1 ]; then say "  [Probe] ~/$name: Flusskompensation nur Minus ($act), $svc neu starten"; continue; fi
+        need_sudo
+        urun mkdir -p "$KHOME/3dartmaker-backup"
+        urun tar czf "$KHOME/3dartmaker-backup/config-$name-flowneg-$STAMP.tar.gz" -C "$d" config \
+            || { warn "~/$name: Sicherung fehlgeschlagen, nichts geändert"; continue; }
+        rm -rf "$WORK/fn.alt" "$WORK/fn.neu"; mkdir -p "$WORK/fn.alt" "$WORK/fn.neu"
+        cp "$c/printer.cfg" "$WORK/fn.alt/printer.cfg"
+        [ -f "$r/rf_display.cfg" ] && cp "$r/rf_display.cfg" "$WORK/fn.alt/rf_display.cfg"
+        [ -f "$r/rf_variables.cfg" ] && cp "$r/rf_variables.cfg" "$WORK/fn.alt/rf_variables.cfg"
+        chmod a+rx "$WORK" "$WORK/fn.alt" "$WORK/fn.neu"; chmod a+r "$WORK"/fn.alt/*
+        before=$(klipper_state "$port")
+        case "$act" in *m*)
+            awk "$fn_menu_awk" "$WORK/fn.alt/rf_display.cfg" > "$WORK/fn.neu/rf_display.cfg"
+            chmod a+r "$WORK"/fn.neu/*; urun cp -f "$WORK/fn.neu/rf_display.cfg" "$r/rf_display.cfg" ;; esac
+        case "$act" in *p*)
+            sed '/^\[rf1000_pressure_guard\]/,/^\[/{s/^flow_percent:[[:space:]]*\([1-9]\)/flow_percent: -\1/;s/^feed_percent:[[:space:]]*\([1-9]\)/feed_percent: -\1/;}' \
+                "$WORK/fn.alt/printer.cfg" > "$WORK/fn.neu/printer.cfg"
+            chmod a+r "$WORK"/fn.neu/*; urun cp -f "$WORK/fn.neu/printer.cfg" "$c/printer.cfg" ;; esac
+        case "$act" in *v*)
+            sed -E 's/^(rf_(flow|feed)_percent[[:space:]]*=[[:space:]]*)([1-9])/\1-\3/' \
+                "$WORK/fn.alt/rf_variables.cfg" > "$WORK/fn.neu/rf_variables.cfg"
+            chmod a+r "$WORK"/fn.neu/*; urun cp -f "$WORK/fn.neu/rf_variables.cfg" "$r/rf_variables.cfg" ;; esac
+        run sudo systemctl restart "$svc"
+        if klipper_wait "$port"; then ok "~/$name: Flusskompensation nur Minus, $svc neu gestartet"
+        elif [ "$before" = ready ]; then
+            urun cp -f "$WORK/fn.alt/printer.cfg" "$c/printer.cfg"
+            for fl in rf_display.cfg rf_variables.cfg; do [ -f "$WORK/fn.alt/$fl" ] && urun cp -f "$WORK/fn.alt/$fl" "$r/$fl"; done
+            run sudo systemctl restart "$svc"
+            warn "~/$name: Klipper wurde nicht bereit, die alte Config ist wieder eingespielt"
+        else warn "~/$name: geändert. Klipper war schon vorher nicht bereit, bitte in Mainsail prüfen."; fi
+        rm -rf "$WORK/fn.alt" "$WORK/fn.neu"
+    done
+}
+
 upgrade_zofs() {
     local d todo=() list=""
     for d in "$KHOME/printer_data" "$KHOME"/printer_*_data; do
@@ -3051,6 +3109,7 @@ do_upgrade() {
     upgrade_klonsense
     upgrade_flowcomp
     upgrade_flowthr
+    upgrade_flowneg
     upgrade_zofs
     upgrade_hotz
     upgrade_scroll
@@ -3093,7 +3152,7 @@ do_install() {
     apply_config
     restart_klipper
     # Behaltene Config: den Z-Max-Endstop dazu eintragen (RF2000 / RF2000 v2)
-    [ "$CONFIG_CHOICE" = keep ] && { upgrade_rfdir; upgrade_zmax; upgrade_output_macro; upgrade_zvel; upgrade_extrude; upgrade_m600; upgrade_zjog; upgrade_klon; upgrade_klonsperre; upgrade_klonsense; upgrade_flowcomp; upgrade_flowthr; upgrade_zofs; upgrade_hotz; upgrade_scroll; upgrade_keystep; upgrade_hbscan; upgrade_outputs; }
+    [ "$CONFIG_CHOICE" = keep ] && { upgrade_rfdir; upgrade_zmax; upgrade_output_macro; upgrade_zvel; upgrade_extrude; upgrade_m600; upgrade_zjog; upgrade_klon; upgrade_klonsperre; upgrade_klonsense; upgrade_flowcomp; upgrade_flowthr; upgrade_flowneg; upgrade_zofs; upgrade_hotz; upgrade_scroll; upgrade_keystep; upgrade_hbscan; upgrade_outputs; }
     upgrade_hotend
     install_theme
     install_commands
