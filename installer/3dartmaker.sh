@@ -2595,6 +2595,111 @@ upgrade_klonsense() {
     done
 }
 
+# DMS-Flusskompensation: Vorgabe -30 statt +30 (positiv hob Fluss und Tempo bei hoher Kraft an),
+# im Klon-Druck aus (klon.cfg), Display-Menue und E-Tasten rechnen den Anteil der Kompensation heraus
+FC_OLD_SPEED='input: {printer.gcode_move.speed_factor * 100}'
+FC_OLD_FLOW='input: {printer.gcode_move.extrude_factor * 100}'
+FC_OLD_EKEY='        M221 S{[(printer.gcode_move.extrude_factor * 100 + dir)|round|int, 1]|max}'
+FC_PG="('rf1000_pressure_guard' in printer.configfile.settings)"
+FC_NOTE='# ohne den Anteil der DMS-Flusskompensation, sonst schaukelt sich der Wert beim Speichern auf'
+fc_line_patch() {   # $1 Datei, $2 alte Zeile, $3 neue Zeile(n, \n) -> stdout
+    awk -v o="$2" -v n="$3" '{ if ($0 == o) print n; else print }' "$1"
+}
+fc_pct_is30() {     # $1 printer.cfg: flow_percent und feed_percent beide genau 30
+    local f v
+    f=$(sed -n '/^\[rf1000_pressure_guard\]/,/^\[/s/^flow_percent:[[:space:]]*\([-0-9.]*\)[[:space:]]*$/\1/p' "$1" | head -1)
+    v=$(sed -n '/^\[rf1000_pressure_guard\]/,/^\[/s/^feed_percent:[[:space:]]*\([-0-9.]*\)[[:space:]]*$/\1/p' "$1" | head -1)
+    [ "${f%.0}" = 30 ] && [ "${v%.0}" = 30 ]
+}
+fc_var_is30() {     # $1 rf_variables.cfg: rf_flow_percent und rf_feed_percent beide genau 30
+    [ -f "$1" ] || return 1
+    grep -Eqs '^rf_flow_percent[[:space:]]*=[[:space:]]*30(\.0)?[[:space:]]*$' "$1" \
+        && grep -Eqs '^rf_feed_percent[[:space:]]*=[[:space:]]*30(\.0)?[[:space:]]*$' "$1"
+}
+upgrade_flowcomp() {
+    local d c r todo=() list="" k f v m
+    for d in "$KHOME/printer_data" "$KHOME"/printer_*_data; do
+        c="$d/config"; r=$(rfdir "$c"); [ -f "$c/printer.cfg" ] || continue
+        k=0; f=0; v=0; m=0
+        if has_inc "$c/printer.cfg" klon.cfg && [ -f "$r/klon.cfg" ] && ! grep -qs 'flow_off' "$r/klon.cfg"; then k=1; fi
+        fc_pct_is30 "$c/printer.cfg" && f=1
+        fc_var_is30 "$r/rf_variables.cfg" && v=1
+        if grep -qsxF "$FC_OLD_SPEED" "$r/rf_display.cfg" || grep -qsxF "$FC_OLD_FLOW" "$r/rf_display.cfg" \
+            || grep -qsxF "$FC_OLD_EKEY" "$r/macros.cfg"; then m=1; fi
+        [ "$k$f$v$m" = 0000 ] && continue
+        todo+=("$d:$k$f$v$m")
+        list+="  ~/${d##*/}:"
+        { [ $f = 1 ] || [ $v = 1 ]; } && list+=" Flusskompensation +30 % → −30 %"
+        [ $k = 1 ] && list+=" | im Klon-Druck aus"
+        [ $m = 1 ] && list+=" | Display-Menü/E-Tasten"
+        list+="\n"
+    done
+    [ ${#todo[@]} -gt 0 ] || return 0
+    head1 "DMS-Flusskompensation"
+    ui_yesno "Flusskompensation" "Die DMS-Flusskompensation stand auf +30 %: drückte die Düse stärker, gab es mehr Material und mehr Tempo, dadurch stieg die Kraft weiter. Neue Vorgabe −30 %: weniger Material und langsamer. Im Klon-Druck drücken zwei Düsen, dort ist die Kompensation jetzt aus. Geschw./Fluss Mul. am Display und die E-Tasten zählen den Anteil der Kompensation nicht mehr mit (vorher schaukelte sich der Wert auf).\n\n$list\nSelbst eingestellte Werte (nicht +30 / +30) bleiben. Vorher wird die Config gesichert, danach startet Klipper neu." || return 0
+    prepare_generator
+    gen static klon "$WORK/klon.cfg" >/dev/null 2>>"$LOG" || { warn "klon.cfg konnte nicht erzeugt werden"; return 0; }
+    local item act name svc port before gap fl
+    for item in "${todo[@]}"; do
+        d=${item%:*}; act=${item##*:}
+        name=${d##*/}; c="$d/config"; r=$(rfdir "$c"); port=$(moonraker_port "$d")
+        if printer_busy "$port"; then warn "~/$name: Der Drucker arbeitet gerade ($BUSY_WHY), übersprungen. Bitte später noch einmal."; continue; fi
+        svc=$(klipper_service_for "$d") || { warn "~/$name: Klipper-Dienst nicht gefunden, übersprungen"; continue; }
+        if [ "$PROBE" = 1 ]; then say "  [Probe] ~/$name: Flusskompensation anpassen ($act), $svc neu starten"; continue; fi
+        need_sudo
+        urun mkdir -p "$KHOME/3dartmaker-backup"
+        urun tar czf "$KHOME/3dartmaker-backup/config-$name-flowcomp-$STAMP.tar.gz" -C "$d" config \
+            || { warn "~/$name: Sicherung fehlgeschlagen, nichts geändert"; continue; }
+        rm -rf "$WORK/fc.alt" "$WORK/fc.neu"; mkdir -p "$WORK/fc.alt" "$WORK/fc.neu"
+        for fl in "$c/printer.cfg" "$r/klon.cfg" "$r/rf_variables.cfg" "$r/rf_display.cfg" "$r/macros.cfg"; do
+            [ -f "$fl" ] && cp "$fl" "$WORK/fc.alt/$(basename "$fl")"
+        done
+        chmod a+rx "$WORK" "$WORK/fc.alt" "$WORK/fc.neu"; chmod a+r "$WORK"/fc.alt/* "$WORK/klon.cfg"
+        before=$(klipper_state "$port")
+        if [ "${act:1:1}" = 1 ]; then
+            sed '/^\[rf1000_pressure_guard\]/,/^\[/{s/^flow_percent:[[:space:]]*30\(\.0\)\{0,1\}[[:space:]]*$/flow_percent: -30/;s/^feed_percent:[[:space:]]*30\(\.0\)\{0,1\}[[:space:]]*$/feed_percent: -30/}' \
+                "$WORK/fc.alt/printer.cfg" > "$WORK/fc.neu/printer.cfg"
+            chmod a+r "$WORK"/fc.neu/*; urun cp -f "$WORK/fc.neu/printer.cfg" "$c/printer.cfg"
+        fi
+        if [ "${act:2:1}" = 1 ]; then
+            sed -E 's/^(rf_flow_percent|rf_feed_percent)[[:space:]]*=[[:space:]]*30(\.0)?[[:space:]]*$/\1 = -30/' \
+                "$WORK/fc.alt/rf_variables.cfg" > "$WORK/fc.neu/rf_variables.cfg"
+            chmod a+r "$WORK"/fc.neu/*; urun cp -f "$WORK/fc.neu/rf_variables.cfg" "$r/rf_variables.cfg"
+        fi
+        if [ "${act:0:1}" = 1 ]; then
+            gap=$(sed -n 's/^variable_gap:[[:space:]]*\([0-9.]*\).*/\1/p' "$WORK/fc.alt/klon.cfg" | head -1)
+            if [ -n "$gap" ]; then sed "s/^variable_gap:.*/variable_gap: $gap/" "$WORK/klon.cfg" > "$WORK/fc.neu/klon.cfg"
+            else cp "$WORK/klon.cfg" "$WORK/fc.neu/klon.cfg"; fi
+            chmod a+r "$WORK"/fc.neu/*; urun cp -f "$WORK/fc.neu/klon.cfg" "$r/klon.cfg"
+        fi
+        if [ "${act:3:1}" = 1 ]; then
+            if [ -f "$WORK/fc.alt/rf_display.cfg" ]; then
+                fc_line_patch "$WORK/fc.alt/rf_display.cfg" "$FC_OLD_SPEED" \
+                    "$FC_NOTE\ninput: {printer.gcode_move.speed_factor * 100 / (printer.rf1000_pressure_guard.feed_factor if $FC_PG else 1)}" > "$WORK/fc.neu/d1"
+                fc_line_patch "$WORK/fc.neu/d1" "$FC_OLD_FLOW" \
+                    "$FC_NOTE\ninput: {printer.gcode_move.extrude_factor * 100 / (printer.rf1000_pressure_guard.flow_factor if $FC_PG else 1)}" > "$WORK/fc.neu/rf_display.cfg"
+                chmod a+r "$WORK"/fc.neu/*; urun cp -f "$WORK/fc.neu/rf_display.cfg" "$r/rf_display.cfg"
+            fi
+            if [ -f "$WORK/fc.alt/macros.cfg" ]; then
+                fc_line_patch "$WORK/fc.alt/macros.cfg" "$FC_OLD_EKEY" \
+                    "        # eigener Fluss ohne den Anteil der DMS-Flusskompensation\n        {% set dyn = printer.rf1000_pressure_guard.flow_factor if $FC_PG else 1 %}\n        M221 S{[(printer.gcode_move.extrude_factor * 100 / dyn + dir)|round|int, 1]|max}" > "$WORK/fc.neu/macros.cfg"
+                chmod a+r "$WORK"/fc.neu/*; urun cp -f "$WORK/fc.neu/macros.cfg" "$r/macros.cfg"
+            fi
+        fi
+        run sudo systemctl restart "$svc"
+        if klipper_wait "$port"; then ok "~/$name: Flusskompensation angepasst, $svc neu gestartet"
+        elif [ "$before" = ready ]; then
+            urun cp -f "$WORK/fc.alt/printer.cfg" "$c/printer.cfg"
+            for fl in klon.cfg rf_variables.cfg rf_display.cfg macros.cfg; do
+                [ -f "$WORK/fc.alt/$fl" ] && urun cp -f "$WORK/fc.alt/$fl" "$r/$fl"
+            done
+            run sudo systemctl restart "$svc"
+            warn "~/$name: Klipper wurde nicht bereit, die alte Config ist wieder eingespielt"
+        else warn "~/$name: geändert. Klipper war schon vorher nicht bereit, bitte in Mainsail prüfen."; fi
+        rm -rf "$WORK/fc.alt" "$WORK/fc.neu"
+    done
+}
+
 upgrade_zofs() {
     local d todo=() list=""
     for d in "$KHOME/printer_data" "$KHOME"/printer_*_data; do
@@ -2880,6 +2985,7 @@ do_upgrade() {
     upgrade_klon
     upgrade_klonsperre
     upgrade_klonsense
+    upgrade_flowcomp
     upgrade_zofs
     upgrade_hotz
     upgrade_scroll
@@ -2922,7 +3028,7 @@ do_install() {
     apply_config
     restart_klipper
     # Behaltene Config: den Z-Max-Endstop dazu eintragen (RF2000 / RF2000 v2)
-    [ "$CONFIG_CHOICE" = keep ] && { upgrade_rfdir; upgrade_zmax; upgrade_output_macro; upgrade_zvel; upgrade_extrude; upgrade_m600; upgrade_zjog; upgrade_klon; upgrade_klonsperre; upgrade_klonsense; upgrade_zofs; upgrade_hotz; upgrade_scroll; upgrade_keystep; upgrade_hbscan; upgrade_outputs; }
+    [ "$CONFIG_CHOICE" = keep ] && { upgrade_rfdir; upgrade_zmax; upgrade_output_macro; upgrade_zvel; upgrade_extrude; upgrade_m600; upgrade_zjog; upgrade_klon; upgrade_klonsperre; upgrade_klonsense; upgrade_flowcomp; upgrade_zofs; upgrade_hotz; upgrade_scroll; upgrade_keystep; upgrade_hbscan; upgrade_outputs; }
     upgrade_hotend
     install_theme
     install_commands
