@@ -737,6 +737,13 @@ Beim Dual können die beiden Hotends verschiedenes Filament haben, zum Beispiel 
 
 Ältere Configs rechnen die Prime Line weiter mit festen Werten. Für ein anderes Filament rechts trägst du den Durchmesser in `[extruder1]` ein oder erzeugst die Config neu.
 
+### Druckername, Drucker löschen, neu einrichten (ab 1.7.50)
+
+- **Name in Mainsail mit Modell:** Der Installer setzt den Namen auf „3D-Artmaker Renkforce RF1000“, „… RF2000“ oder „… RF2000v2“, passend zur Config. Das geschieht nur, wenn noch kein eigener Name gesetzt ist (leer, „3D-Artmaker Renkforce“, „Drucker 1“ oder der Rechnername). `3DArtmaker-upgrade` ergänzt das Modell bei vorhandenen Installationen (aus der ersten Zeile der printer.cfg). Eigene Namen bleiben.
+- **Weiteren Drucker komplett löschen:** `sudo rf-multi delete` bzw. im System Terminal Menüpunkt **l**. Löscht Dienste, eigenes Mainsail, den Eintrag in der Druckerauswahl und den Ordner `~/printer_<Name>_data` mit Config und G-Codes. Zum Bestätigen den Namen eintippen, die Config wird vorher nach `~/3dartmaker-backup/` gesichert. Drucker 1 bleibt immer.
+- **Komplett neu einrichten:** `3DArtmaker-install --neu` bzw. im System Terminal Menüpunkt **r**. Der Installer schlägt „Config erzeugen“ vor, nimmt die Vorgaben statt der gespeicherten Eingaben und ersetzt die Config (Vorgabe Ja). Die alten Dateien kommen in den Backup-Ordner, gespeicherte Kalibrierwerte kannst du übernehmen.
+- **Druckerauswahl im Installer:** Ordner `~/printer_<Name>_data`, deren Dienste schon entfernt sind (`rf-multi remove`), bietet der Installer nicht mehr als Drucker an.
+
 ### Heißmessung vorne auf der Prime-Line-Höhe (ab 1.7.49)
 
 Die Heißmessung (`HOT_Z_PROBE` in PRINT_START) misst nicht mehr an einem Zufallspunkt bis Y 50 auf der Druckfläche, sondern vorne auf dem Streifen der Prime Line, der im Slicer gesperrt ist:

@@ -19,9 +19,12 @@ build() {
         add 2 "Nur anzeigen, was sich ändern würde" "3DArtmaker-upgrade --probe"
     fi
     have 3DArtmaker-install && add 3 "Installer: Config erzeugen, Pakete und Design wählen" "3DArtmaker-install"
+    have 3DArtmaker-install && add r "Drucker komplett neu einrichten (Config mit Vorgaben neu, alte ins Backup)" "3DArtmaker-install --neu"
     if have rf-multi; then
         add 4 "Weiteren Drucker an diesem $dev einrichten" "sudo rf-multi"
         add 5 "Alle Drucker und ihre Anschlüsse anzeigen" "sudo rf-multi list"
+        ls -d "$HOME"/printer_*_data >/dev/null 2>&1 \
+            && add l "Weiteren Drucker komplett löschen (Dienste, Mainsail, Ordner mit Config und G-Codes)" "sudo rf-multi delete"
     fi
     add 6 "IP-Adresse im Netzwerk" "hostname -I"
     add 7 "Freier Platz auf der Speicherkarte" "df -h /"

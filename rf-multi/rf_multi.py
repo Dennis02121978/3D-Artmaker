@@ -19,6 +19,9 @@ Aufruf: sudo rf-multi            Assistent
         sudo rf-multi list       Drucker und Anschluesse anzeigen
         sudo rf-multi add --name RF2000 --serial /dev/serial/by-id/... --config RF2000_DualExtruder_3mm
         sudo rf-multi remove RF2000
+        sudo rf-multi delete [RF2000]  Drucker komplett loeschen: Dienste, Mainsail-Port und Ordner
+                                       ~/printer_<Name>_data mit Config, G-Codes und Logs (Config wird
+                                       vorher nach ~/3dartmaker-backup gesichert)
 """
 import argparse
 import json
@@ -480,6 +483,65 @@ def remove(home, name):
         % (name, home, name))
 
 
+def printer_busy(inst):
+    """True, wenn der Drucker gerade druckt oder pausiert (nur wenn Moonraker antwortet)."""
+    data = moonraker(inst["port"], "/printer/objects/query?print_stats")
+    try:
+        state = data["result"]["status"]["print_stats"]["state"]
+    except (TypeError, KeyError):
+        return False
+    return state in ("printing", "paused")
+
+
+def delete(home, user, name=None):
+    """Weiteren Drucker komplett loeschen, auch einen, dessen Dienste schon entfernt sind."""
+    insts = [i for i in instances(home) if i["name"] is not None]
+    if not insts:
+        raise Abort("Es gibt keinen weiteren Drucker. Drucker 1 (printer_data) kann nicht geloescht werden.")
+    if name is None:
+        say("Drucker komplett loeschen")
+        say("=========================")
+        say("Drucker 1 (~/printer_data) bleibt immer. Welcher Drucker soll weg?")
+        name = pick("Nummer", [(i["name"], "%s  (%s%s)" % (
+            i["name"], i["data"].replace(home, "~"), "" if i["unit_exists"] else ", Dienste schon entfernt, nur der Ordner"))
+            for i in insts])
+    inst = next((i for i in insts if i["name"] == name), None)
+    if inst is None or not NAME_RE.match(name):
+        raise Abort("Drucker %s wurde nicht gefunden." % name)
+    if inst["unit_exists"] and printer_busy(inst):
+        raise Abort("Drucker %s druckt gerade. Erst den Druck beenden." % name)
+    data = inst["data"]
+    say("")
+    say("Geloescht wird:")
+    if inst["unit_exists"]:
+        say("  - Dienste klipper-%s und moonraker-%s" % (name, name))
+        say("  - eigenes Mainsail (Port %s) und der Eintrag in der Druckerauswahl" % (inst["web_port"] or "-"))
+    say("  - Ordner %s mit Config, G-Codes, Logs und Zeitraffer" % data.replace(home, "~"))
+    say("Die Config wird vorher nach ~/3dartmaker-backup gesichert. Die G-Codes nicht.")
+    say("")
+    if ask("Zum Bestaetigen den Namen %s eintippen" % name) != name:
+        raise Abort("Abgebrochen, es wurde nichts geaendert.")
+    backup = os.path.join(home, "3dartmaker-backup")
+    os.makedirs(backup, exist_ok=True)
+    archive = os.path.join(backup, "config-%s-geloescht-%s.tar.gz" % (name, time.strftime("%Y%m%d_%H%M%S")))
+    if os.path.isdir(data + "/config"):
+        run(["tar", "czf", archive, "-C", data, "config"])
+        shutil.chown(backup, user, user)
+        shutil.chown(archive, user, user)
+        say("Config gesichert: %s" % archive.replace(home, "~"))
+    if inst["unit_exists"]:
+        remove(home, name)
+    shutil.rmtree(data)
+    for path in ("/etc/3dartmaker/config-printer_%s_data.json" % name,
+                 "/var/log/nginx/mainsail-%s-access.log" % name, "/var/log/nginx/mainsail-%s-error.log" % name):
+        if os.path.lexists(path):
+            os.remove(path)
+    sync_mainsail(home)
+    sync_klipperscreen(home, user)
+    sync_hotend(user)
+    say("Drucker %s ist komplett geloescht." % name)
+
+
 def show_list(home):
     say("Drucker:")
     for inst in instances(home):
@@ -560,6 +622,8 @@ def main():
     p_add.add_argument("--config", default="RF2000v2_DualExtruder")
     p_rm = sub.add_parser("remove")
     p_rm.add_argument("name")
+    p_del = sub.add_parser("delete")
+    p_del.add_argument("name", nargs="?")
     args = parser.parse_args()
     if os.geteuid() != 0:
         sys.exit("Bitte mit sudo starten: sudo rf-multi")
@@ -575,6 +639,8 @@ def main():
             say("Mainsail und KlipperScreen abgeglichen.")
         elif args.cmd == "add":
             add(home, user, args.name, args.serial, args.config)
+        elif args.cmd == "delete":
+            delete(home, user, args.name)
         elif args.cmd == "remove":
             remove(home, args.name)
             sync_mainsail(home)

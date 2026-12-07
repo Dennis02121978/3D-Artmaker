@@ -6,6 +6,7 @@
 #   3DArtmaker-upgrade                    alle 3D-Artmaker-Pakete auf den neuesten Stand
 #   bash 3dartmaker-install.sh befehle    nur die Befehle 3DArtmaker-upgrade/-install wieder anlegen
 #   Optionen: --probe (nur zeigen, nichts aendern), --text (ohne Dialogfenster), --ja (alle Fragen mit Ja)
+#             --neu (komplett neu einrichten: Config neu erzeugen, gespeicherte Eingaben nicht vorschlagen)
 #
 # Repo: https://github.com/Dennis02121978/3D-Artmaker
 set -uo pipefail
@@ -20,7 +21,7 @@ STATE_DIR="/etc/3dartmaker"
 OUR_PACKAGES="rf-update rf-multi rf-bootlogo rf-terminal skipr-update skipr-filament skipr-bootlogo"
 TITLE="3D-Artmaker Installer"
 
-PROBE=0; TEXT=0; YES=0; MODE=install
+PROBE=0; TEXT=0; YES=0; NEU=0; MODE=install
 ARGS=("$@")
 case "$(basename "$0")" in *upgrade*) MODE=upgrade ;; esac
 for a in "$@"; do
@@ -31,6 +32,7 @@ for a in "$@"; do
         --probe|--dry-run) PROBE=1 ;;
         --text) TEXT=1 ;;
         --ja|--yes|-y) YES=1 ;;
+        --neu|--reset) NEU=1 ;;
         --version) echo "$VERSION"; exit 0 ;;
         -h|--help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "Unbekannte Option: $a" >&2; exit 2 ;;
@@ -545,7 +547,8 @@ choose_config() {
     choose_target
     local def=gen note=""
     if [ -f "$KHOME/$TARGET_DIR/config/printer.cfg" ]; then
-        if grep -qs '^# Erzeugt mit dem Renkforce' "$KHOME/$TARGET_DIR/config/printer.cfg"; then def=keep
+        if [ "$NEU" = 1 ]; then note="\n\nNeu einrichten: Vorgewählt ist „Config erzeugen“ mit den Vorgaben, die alte Config kommt in den Backup-Ordner."
+        elif grep -qs '^# Erzeugt mit dem Renkforce' "$KHOME/$TARGET_DIR/config/printer.cfg"; then def=keep
         else note="\n\nDie vorhandene printer.cfg stammt nicht aus dem Config Creator. Behältst du sie, fehlen danach Dateien wie offset_test.cfg (Dual) oder Teile der Makros. Mit „Config erzeugen“ bekommst du alle Dateien, gespeicherte Kalibrierwerte (SAVE_CONFIG) kannst du übernehmen."; fi
     fi
     CONFIG_CHOICE=$(ui_menu "Klipper-Config" "Woher soll die Klipper-Config kommen?\n\nDer Installer kann sie wie der Config Creator erzeugen. Er stellt dazu dieselben Fragen und sichert vorher den ganzen Config-Ordner.\n($CREATOR_URL)$note" "$def" \
@@ -560,7 +563,7 @@ choose_config() {
 # Eine vorhandene printer.cfg wird nur nach ausdruecklichem Ja ersetzt (Vorgabe Nein, auch mit --ja)
 protect_printer_cfg() {
     [ "$CONFIG_CHOICE" != keep ] && [ -f "$KHOME/$TARGET_DIR/config/printer.cfg" ] || return 0
-    ui_yesno "printer.cfg ist schon da" "In ~/$TARGET_DIR/config gibt es schon eine printer.cfg.\n\nJA: Die Config wird ERSETZT. Alle bisherigen .cfg-Dateien (auch eigene) kommen nach ~/3dartmaker-backup/config-…, danach gibt es nur die neuen Dateien. Gespeicherte Kalibrierwerte (PID, Bettnetz, Z …) kannst du übernehmen. Es bleiben moonraker.conf, mainsail.cfg und die Display-Einstellungen (rf_variables.cfg).\n\nNEIN: Die printer.cfg bleibt erhalten, es wird nur Fehlendes ergänzt (Z-Max-Endstop, Display, LED).\n\nConfig ersetzen?" nein && return 0
+    ui_yesno "printer.cfg ist schon da" "In ~/$TARGET_DIR/config gibt es schon eine printer.cfg.\n\nJA: Die Config wird ERSETZT. Alle bisherigen .cfg-Dateien (auch eigene) kommen nach ~/3dartmaker-backup/config-…, danach gibt es nur die neuen Dateien. Gespeicherte Kalibrierwerte (PID, Bettnetz, Z …) kannst du übernehmen. Es bleiben moonraker.conf, mainsail.cfg und die Display-Einstellungen (rf_variables.cfg).\n\nNEIN: Die printer.cfg bleibt erhalten, es wird nur Fehlendes ergänzt (Z-Max-Endstop, Display, LED).\n\nConfig ersetzen?" "$([ "$NEU" = 1 ] || echo nein)" && return 0
     CONFIG_CHOICE=keep
     say "  printer.cfg bleibt erhalten, es wird nur Fehlendes ergänzt."
 }
@@ -682,7 +685,10 @@ choose_target() {
     local d n names=() i=2
     for d in "$KHOME"/printer_*_data; do
         [ -d "$d/config" ] || continue
-        n=${d##*/printer_}; names+=("${n%_data}")
+        n=${d##*/printer_}; n=${n%_data}
+        # Ordner ohne Dienst (mit rf-multi remove entfernt) ist kein Drucker mehr
+        [ -f "/etc/systemd/system/klipper-$n.service" ] || continue
+        names+=("$n")
     done
     [ ${#names[@]} -gt 0 ] || return 0
     local opts=(printer_data "Drucker 1 (~/printer_data, Mainsail ohne Port)")
@@ -705,7 +711,7 @@ ask_config() {
     FORM="$WORK/form.json"
     gen defaults "$BOARD" "$EXTR" "$MODEL" > "$FORM" 2>>"$LOG" || fail "Vorgaben konnten nicht erzeugt werden (siehe $LOG)"
     local saved="$STATE_DIR/config-$TARGET_DIR.json"
-    if [ -f "$saved" ] && python3 - "$saved" "$BOARD" "$EXTR" "$MODEL" <<'PY'
+    if [ "$NEU" = 0 ] && [ -f "$saved" ] && python3 - "$saved" "$BOARD" "$EXTR" "$MODEL" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
 ext = "dualcar" if d.get("r:ext") == "single" and d.get("c:dualcar") else d.get("r:ext")
@@ -3071,6 +3077,53 @@ upgrade_hotzmsg() {
     done
 }
 
+# Ab 1.7.50: Name in Mainsail "3D-Artmaker Renkforce <Modell>". Nur wenn noch kein eigener Name gesetzt ist:
+# leer, Hostname, "Drucker 1" oder ein Name, den der Installer bzw. das Image gesetzt hat.
+model_name() { case "$1" in rf1000) echo RF1000 ;; rf2000) echo RF2000 ;; rf2000v2) echo RF2000v2 ;; esac; }
+cfg_model() {   # printer.cfg -> rf1000 / rf2000 / rf2000v2 (erste Zeile "# Renkforce RF2000 v2 ...")
+    head -1 "$1" 2>/dev/null | python3 -c '
+import re, sys
+m = re.match(r"# Renkforce (RF1000|RF2000 v2|RF2000)\b", sys.stdin.read())
+print({"RF1000": "rf1000", "RF2000": "rf2000", "RF2000 v2": "rf2000v2"}[m.group(1)] if m else "")'
+}
+mainsail_name_new() {   # Datenordner Modell -> neuer Name auf stdout, wenn er gesetzt werden soll
+    local d="$1" m port cur new
+    m=$(model_name "$2"); [ -n "$m" ] || return 1
+    new="3D-Artmaker Renkforce $m"
+    port=$(moonraker_port "$d")
+    curl -fs --max-time 3 "http://127.0.0.1:$port/server/info" >/dev/null 2>&1 || return 1
+    cur=$(curl -fs --max-time 3 "http://127.0.0.1:$port/server/database/item?namespace=mainsail&key=general.printername" 2>/dev/null \
+        | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["value"] or "")' 2>/dev/null)
+    [ "$cur" = "$new" ] && return 1
+    case "$cur" in
+        ""|"3D-Artmaker Renkforce"|"3D-Artmaker Renkforce RF1000"|"3D-Artmaker Renkforce RF2000"|"3D-Artmaker Renkforce RF2000v2"|"Drucker 1"|"$(hostname)") ;;
+        *) return 1 ;;
+    esac
+    echo "$new"
+}
+set_mainsail_name() {   # Datenordner Modell
+    local d="$1" new port
+    new=$(mainsail_name_new "$d" "$2") || return 0
+    if [ "$PROBE" = 1 ]; then say "  [Probe] ~/${d##*/}: Name in Mainsail „${new}“"; return 0; fi
+    port=$(moonraker_port "$d")
+    curl -fs --max-time 5 -X POST -H 'Content-Type: application/json' \
+        -d "{\"namespace\": \"mainsail\", \"key\": \"general.printername\", \"value\": \"$new\"}" \
+        "http://127.0.0.1:$port/server/database/item" >/dev/null 2>&1 \
+        && ok "~/${d##*/}: Name in Mainsail „${new}“ (Mainsail mit F5 neu laden)" \
+        || warn "~/${d##*/}: Name in Mainsail konnte nicht gesetzt werden"
+}
+upgrade_name() {
+    local d m todo=()
+    for d in "$KHOME/printer_data" "$KHOME"/printer_*_data; do
+        [ -f "$d/config/printer.cfg" ] || continue
+        m=$(cfg_model "$d/config/printer.cfg"); [ -n "$m" ] || continue
+        mainsail_name_new "$d" "$m" >/dev/null && todo+=("$d:$m")
+    done
+    [ ${#todo[@]} -gt 0 ] || return 0
+    head1 "Name in Mainsail mit Druckermodell"
+    local it; for it in "${todo[@]}"; do set_mainsail_name "${it%:*}" "${it##*:}"; done
+}
+
 # Ab 1.7.49: Heissmessung vorne auf der Hoehe der Prime Line (Y3), X zufaellig, 2. Messung 5 mm weiter in X.
 # Die Prime Line endet links 10 mm hinter dem Messbereich und foerdert entsprechend weniger.
 # Alte Vorgabe 30 bis 50 (X und Y) wird zu X 20 bis 40, eigene Werte bleiben als X-Bereich.
@@ -3364,6 +3417,7 @@ do_upgrade() {
     upgrade_hotz
     upgrade_hotzmsg
     upgrade_hotzline
+    upgrade_name
     upgrade_scroll
     upgrade_keystep
     upgrade_hbscan
@@ -3389,7 +3443,7 @@ do_install() {
     logo_show "Klipper für Renkforce RF1000 · RF2000 · RF2000 v2"
     splash_bar "Installer wird gestartet"
     [ "$UI" = whiptail ] && sleep 1
-    ui_msg "$TITLE" "Willkommen beim 3D-Artmaker Installer (Version $VERSION).\n\nEr prüft dein System, fragt wie im Renkforce Config Creator nach deinem Drucker und installiert dann, was du auswählst:\n\n• Klipper-Config wie im Config Creator erzeugen (Renkforce-Board mit ATmega2560 oder MKS SKIPR)\n• RF-Klipper, Firmware-Update, System Terminal, Logo\n\nMarlin ist nicht Teil des Installers (Firmware von github.com/Dennis02121978/Marlin-RFxxxx selbst flashen).\n\nVor jeder Änderung wird nachgefragt.$( [ "$PROBE" = 1 ] && echo '\n\nPROBELAUF: Es wird nichts verändert.')"
+    ui_msg "$TITLE" "Willkommen beim 3D-Artmaker Installer (Version $VERSION).\n\nEr prüft dein System, fragt wie im Renkforce Config Creator nach deinem Drucker und installiert dann, was du auswählst:\n\n• Klipper-Config wie im Config Creator erzeugen (Renkforce-Board mit ATmega2560 oder MKS SKIPR)\n• RF-Klipper, Firmware-Update, System Terminal, Logo\n\nMarlin ist nicht Teil des Installers (Firmware von github.com/Dennis02121978/Marlin-RFxxxx selbst flashen).\n\nVor jeder Änderung wird nachgefragt.$( [ "$NEU" = 1 ] && echo '\n\nNEU EINRICHTEN: Die Config wird mit den Vorgaben neu erzeugt, die alte kommt in den Backup-Ordner. Gespeicherte Kalibrierwerte kannst du übernehmen.')$( [ "$PROBE" = 1 ] && echo '\n\nPROBELAUF: Es wird nichts verändert.')"
     check_system
     choose
     ensure_klipper_base
@@ -3403,6 +3457,7 @@ do_install() {
     install_packages $PKGS
     apply_config
     restart_klipper
+    set_mainsail_name "$KHOME/$TARGET_DIR" "$MODEL"
     # Behaltene Config: den Z-Max-Endstop dazu eintragen (RF2000 / RF2000 v2)
     [ "$CONFIG_CHOICE" = keep ] && { upgrade_rfdir; upgrade_zmax; upgrade_output_macro; upgrade_zvel; upgrade_extrude; upgrade_m600; upgrade_zjog; upgrade_klon; upgrade_klonsperre; upgrade_klonsense; upgrade_flowcomp; upgrade_flowthr; upgrade_flowneg; upgrade_zofs; upgrade_hotz; upgrade_hotzmsg; upgrade_hotzline; upgrade_scroll; upgrade_keystep; upgrade_hbscan; upgrade_outputs; }
     upgrade_hotend

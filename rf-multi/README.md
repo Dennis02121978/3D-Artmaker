@@ -23,6 +23,7 @@ sudo rf-multi            # Assistent: Anschluss, Config-Vorlage und Name wählen
 sudo rf-multi list       # Drucker und freie Anschlüsse anzeigen
 sudo rf-multi sync       # Mainsail und KlipperScreen neu abgleichen
 sudo rf-multi remove RF2000
+sudo rf-multi delete            # oder: sudo rf-multi delete RF2000
 ```
 
 Ohne Rückfragen:
@@ -34,6 +35,8 @@ sudo rf-multi add --name RF2000 \
 ```
 
 `remove` hält die Dienste an und entfernt sie samt Mainsail-Port. Der Ordner `~/printer_<Name>_data` mit Config und G-Codes bleibt erhalten.
+
+`delete` (ab 1.7.50) löscht einen weiteren Drucker **komplett**: Dienste, eigenes Mainsail, Eintrag in Druckerauswahl und KlipperScreen, den Ordner `~/printer_<Name>_data` mit Config, G-Codes und Logs, die gespeicherten Installer-Eingaben und die nginx-Logs. Ohne Name fragt es, welcher Drucker weg soll; auch Ordner, deren Dienste schon mit `remove` entfernt sind, stehen zur Wahl. Zum Bestätigen tippst du den Namen ein. Die Config wird vorher nach `~/3dartmaker-backup/config-<Name>-geloescht-DATUM.tar.gz` gesichert, die G-Codes nicht. Läuft gerade ein Druck, bricht es ab. Drucker 1 (`~/printer_data`) lässt sich nicht löschen. Im System Terminal: Menüpunkt **l**.
 
 ## Hinweise
 
