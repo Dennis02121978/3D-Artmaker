@@ -529,11 +529,13 @@ choose_packages() {
             rf-bootlogo "Logo beim Start auf dem Pi-Display" "$logo" \
             rf-multi    "Mehrere Drucker an einem Pi" "$multi") ; abort_if "$PKGS"
     else
-        local fil=off logo=off; [ "$EXTR" = 2in1 ] && fil=on; [ "$HAS_ST7796" = 1 ] && logo=on
+        local logo=off fil=(); [ "$HAS_ST7796" = 1 ] && logo=on
+        # Filament-Anzeige nur beim 2in1-Hotend anbieten
+        [ "$EXTR" = 2in1 ] && fil=(skipr-filament "Filament-Anzeige für das 2in1-Hotend" on)
         PKGS=$(ui_check "Pakete" "Was soll installiert werden? (für MKS SKIPR)" \
             skipr-update   "Firmware-Update per Knopfdruck in Mainsail" on \
             rf-terminal    "System Terminal in Mainsail (wie SSH)" "$term" \
-            skipr-filament "Filament-Anzeige für das 2in1-Hotend" "$fil" \
+            "${fil[@]}" \
             skipr-bootlogo "Logo beim Start auf dem Display" "$logo") ; abort_if "$PKGS"
     fi
 }
@@ -578,6 +580,7 @@ summary_text() {
     t+="Pakete:    $(echo ${PKGS:-keine})\nConfig:    $c\n"
     [ "$TARGET_DIR" != printer_data ] && t+="Ordner:    ~/$TARGET_DIR\n"
     [ "$THEME" = 1 ] && t+="Design:    3D-Artmaker Design für Mainsail\n"
+    [ "$MAINSAIL_RESET" = 1 ] && t+="Mainsail:  komplett zurücksetzen (vorher Sicherung)\n"
     [ "$CONFIG_CHOICE" = gen ] && t+="$(config_summary)\n"
     [ "$BOARD" = atmega ] && [ "$FORK" = 0 ] && t+="Klipper:   auf den RF-Fork umstellen\n"
     t+="Befehl:    3DArtmaker-upgrade wird angelegt\n"
@@ -1393,6 +1396,57 @@ choose_theme() {
     [ "$HAS_MAINSAIL" = 1 ] || return 0
     ui_yesno "Mainsail-Design" "3D-Artmaker Design für Mainsail einspielen?\n\nMarineblau mit dem 3D-Artmaker Logo, Ordner config/.theme. Bei mehreren Druckern bekommt es jeder. Die Menüpunkte (System Terminal, Firmware-Update) und eigene Designs bleiben.\nEntfernen: custom.css im Ordner .theme bei jedem Drucker löschen.\n3DArtmaker-upgrade hält das Design aktuell." && THEME=1
     return 0
+}
+
+# Ab 1.7.51: Neu einrichten (--neu) setzt auch Mainsail zurueck: Einstellungen in der Moonraker-Datenbank
+# (Name, Dashboard, Druckerliste, Voreinstellungen, Verlauf …), Webcams und den Ordner .theme (Menuepunkte, Design).
+# Vorher kommt alles nach ~/3dartmaker-backup, danach werden die Menuepunkte der Pakete und die Druckerliste
+# von rf-multi neu angelegt, Name und Design setzt der Installer wie bei einer neuen Installation.
+MAINSAIL_RESET=0
+choose_mainsail_reset() {
+    [ "$NEU" = 1 ] && [ "$HAS_MAINSAIL" = 1 ] || return 0
+    ui_yesno "Mainsail zurücksetzen" "Mainsail auch komplett zurücksetzen?\n\nGelöscht werden alle Mainsail-Einstellungen dieses Druckers: Name, Dashboard, Druckerliste oben links, Temperatur-Voreinstellungen, Befehlsverlauf, Webcams sowie Menüpunkte und Design (Ordner config/.theme).\n\nVorher wird alles nach ~/3dartmaker-backup gesichert. Danach legt der Installer Name, Menüpunkte der Pakete, Druckerliste (rf-multi) und auf Wunsch das Design neu an." && MAINSAIL_RESET=1
+    return 0
+}
+
+reset_mainsail() {
+    [ "$MAINSAIL_RESET" = 1 ] || return 0
+    head1 "Mainsail zurücksetzen"
+    local d="$KHOME/$TARGET_DIR" port name ns keys k p
+    port=$(moonraker_port "$d")
+    if [ "$PROBE" = 1 ]; then say "  [Probe] ~/$TARGET_DIR: Mainsail-Einstellungen, Webcams und .theme sichern und löschen"; return 0; fi
+    curl -fs --max-time 3 "http://127.0.0.1:$port/server/info" >/dev/null 2>&1 \
+        || { warn "Moonraker antwortet nicht (Port $port), Mainsail nicht zurückgesetzt"; return 0; }
+    name="mainsail-$STAMP"; [ "$TARGET_DIR" != printer_data ] && name="mainsail-${PNAME}-$STAMP"
+    urun mkdir -p "$KHOME/3dartmaker-backup/$name"
+    for ns in mainsail webcams; do
+        curl -fs --max-time 5 "http://127.0.0.1:$port/server/database/item?namespace=$ns" > "$WORK/$ns.json" 2>/dev/null || echo '{}' > "$WORK/$ns.json"
+        chmod a+r "$WORK/$ns.json"; chmod a+x "$WORK"; urun cp -f "$WORK/$ns.json" "$KHOME/3dartmaker-backup/$name/$ns.json"
+    done
+    [ -d "$d/config/.theme" ] && urun cp -a "$d/config/.theme" "$KHOME/3dartmaker-backup/$name/theme"
+    urun tar czf "$KHOME/3dartmaker-backup/$name.tar.gz" -C "$KHOME/3dartmaker-backup" "$name" && urun rm -rf "$KHOME/3dartmaker-backup/$name"
+    ok "Mainsail gesichert: ~/3dartmaker-backup/$name.tar.gz"
+    for ns in mainsail webcams; do
+        keys=$(python3 -c 'import json,sys
+try: v=json.load(open(sys.argv[1]))["result"]["value"]
+except Exception: v={}
+print("\n".join(v) if isinstance(v,dict) else "")' "$WORK/$ns.json")
+        for k in $keys; do
+            curl -fs --max-time 5 -X DELETE "http://127.0.0.1:$port/server/database/item?namespace=$ns&key=$k" >/dev/null 2>&1 \
+                || warn "Mainsail: $ns/$k konnte nicht gelöscht werden"
+        done
+    done
+    ok "Mainsail-Einstellungen und Webcams gelöscht"
+    if [ -d "$d/config/.theme" ]; then urun rm -rf "$d/config/.theme" && ok "Menüpunkte und Design gelöscht (config/.theme)"; fi
+    # Menuepunkte der installierten Pakete neu anlegen
+    for p in rf-update rf-terminal skipr-update skipr-filament; do
+        pkg_installed "$p" && [ -f "/usr/lib/$p/setup_host.py" ] || continue
+        srun /usr/bin/python3 "/usr/lib/$p/setup_host.py" install "$KUSER" >/dev/null && ok "Menüpunkt neu: $p"
+    done
+    if command -v rf-multi >/dev/null 2>&1 && ls -d "$KHOME"/printer_*_data >/dev/null 2>&1; then
+        srun rf-multi sync >/dev/null && ok "Druckerliste (rf-multi) neu angelegt"
+    fi
+    hint "Mainsail im Browser mit Strg+F5 neu laden."
 }
 
 install_theme() {
@@ -3443,13 +3497,14 @@ do_install() {
     logo_show "Klipper für Renkforce RF1000 · RF2000 · RF2000 v2"
     splash_bar "Installer wird gestartet"
     [ "$UI" = whiptail ] && sleep 1
-    ui_msg "$TITLE" "Willkommen beim 3D-Artmaker Installer (Version $VERSION).\n\nEr prüft dein System, fragt wie im Renkforce Config Creator nach deinem Drucker und installiert dann, was du auswählst:\n\n• Klipper-Config wie im Config Creator erzeugen (Renkforce-Board mit ATmega2560 oder MKS SKIPR)\n• RF-Klipper, Firmware-Update, System Terminal, Logo\n\nMarlin ist nicht Teil des Installers (Firmware von github.com/Dennis02121978/Marlin-RFxxxx selbst flashen).\n\nVor jeder Änderung wird nachgefragt.$( [ "$NEU" = 1 ] && echo '\n\nNEU EINRICHTEN: Die Config wird mit den Vorgaben neu erzeugt, die alte kommt in den Backup-Ordner. Gespeicherte Kalibrierwerte kannst du übernehmen.')$( [ "$PROBE" = 1 ] && echo '\n\nPROBELAUF: Es wird nichts verändert.')"
+    ui_msg "$TITLE" "Willkommen beim 3D-Artmaker Installer (Version $VERSION).\n\nEr prüft dein System, fragt wie im Renkforce Config Creator nach deinem Drucker und installiert dann, was du auswählst:\n\n• Klipper-Config wie im Config Creator erzeugen (Renkforce-Board mit ATmega2560 oder MKS SKIPR)\n• RF-Klipper, Firmware-Update, System Terminal, Logo\n\nMarlin ist nicht Teil des Installers (Firmware von github.com/Dennis02121978/Marlin-RFxxxx selbst flashen).\n\nVor jeder Änderung wird nachgefragt.$( [ "$NEU" = 1 ] && echo '\n\nNEU EINRICHTEN: Die Config wird mit den Vorgaben neu erzeugt, die alte kommt in den Backup-Ordner. Gespeicherte Kalibrierwerte kannst du übernehmen. Mainsail kann komplett zurückgesetzt werden.')$( [ "$PROBE" = 1 ] && echo '\n\nPROBELAUF: Es wird nichts verändert.')"
     check_system
     choose
     ensure_klipper_base
     choose_packages
     choose_config
     choose_theme
+    choose_mainsail_reset
     ui_yesno "Zusammenfassung" "$(summary_text)\nSo installieren?" || { say "  Abgebrochen."; exit 0; }
     need_sudo
     switch_fork
@@ -3457,6 +3512,7 @@ do_install() {
     install_packages $PKGS
     apply_config
     restart_klipper
+    reset_mainsail
     set_mainsail_name "$KHOME/$TARGET_DIR" "$MODEL"
     # Behaltene Config: den Z-Max-Endstop dazu eintragen (RF2000 / RF2000 v2)
     [ "$CONFIG_CHOICE" = keep ] && { upgrade_rfdir; upgrade_zmax; upgrade_output_macro; upgrade_zvel; upgrade_extrude; upgrade_m600; upgrade_zjog; upgrade_klon; upgrade_klonsperre; upgrade_klonsense; upgrade_flowcomp; upgrade_flowthr; upgrade_flowneg; upgrade_zofs; upgrade_hotz; upgrade_hotzmsg; upgrade_hotzline; upgrade_scroll; upgrade_keystep; upgrade_hbscan; upgrade_outputs; }

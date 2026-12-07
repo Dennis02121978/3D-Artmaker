@@ -737,6 +737,11 @@ Beim Dual können die beiden Hotends verschiedenes Filament haben, zum Beispiel 
 
 Ältere Configs rechnen die Prime Line weiter mit festen Werten. Für ein anderes Filament rechts trägst du den Durchmesser in `[extruder1]` ein oder erzeugst die Config neu.
 
+### Neu einrichten setzt Mainsail zurück, Filament-Anzeige nur beim 2in1 (ab 1.7.51)
+
+- **Mainsail zurücksetzen:** Beim Neu-Einrichten (`3DArtmaker-install --neu`, Menüpunkt **r**) fragt der Installer, ob Mainsail komplett zurückgesetzt werden soll. Bei Ja werden alle Mainsail-Einstellungen dieses Druckers gelöscht (Name, Dashboard, Druckerliste oben links, Temperatur-Voreinstellungen, Befehlsverlauf), dazu die Webcams und der Ordner `config/.theme` mit Menüpunkten und Design. Vorher wird alles nach `~/3dartmaker-backup/mainsail-….tar.gz` gesichert. Danach legt der Installer den Namen, die Menüpunkte der installierten Pakete, die Druckerliste von rf-multi und auf Wunsch das Design neu an. Mainsail danach mit Strg+F5 neu laden.
+- **Filament-Anzeige (MKS SKIPR):** Die Paketauswahl bietet die Filament-Anzeige nur noch an, wenn das 2in1-Hotend gewählt ist.
+
 ### Druckername, Drucker löschen, neu einrichten (ab 1.7.50)
 
 - **Name in Mainsail mit Modell:** Der Installer setzt den Namen auf „3D-Artmaker Renkforce RF1000“, „… RF2000“ oder „… RF2000v2“, passend zur Config. Das geschieht nur, wenn noch kein eigener Name gesetzt ist (leer, „3D-Artmaker Renkforce“, „Drucker 1“ oder der Rechnername). `3DArtmaker-upgrade` ergänzt das Modell bei vorhandenen Installationen (aus der ersten Zeile der printer.cfg). Eigene Namen bleiben.
