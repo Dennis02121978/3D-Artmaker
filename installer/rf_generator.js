@@ -133,7 +133,7 @@ function stateFrom(f) {
     pcount, pnum, pname, dataDir: pnum === 1 ? 'printer_data' : `printer_${pname}_data`,
     mport: 7124 + pnum, wport: pnum === 1 ? 80 : 79 + pnum, rfdisp: !skipr && c('rfdisp'),
     yhome, yoff, yfront: Math.max(0, num('yfront', 0)),
-    hp: c('hp') && !twoin1, hpmin: num('hpmin', 30), hpmax: Math.max(num('hpmin', 30), num('hpmax', 50)), hpwait: Math.max(0, num('hpwait', 45)),
+    hp: c('hp') && !twoin1, hpmin: num('hpmin', 20), hpmax: Math.max(num('hpmin', 20), num('hpmax', 40)), hpwait: Math.max(0, num('hpwait', 45)),
     led: (skipr || mkey !== 'rf1000') && c('led'), fil: r('fil') || '1.75',
     fets: !skipr && mkey !== 'rf1000' && c('fets'),
     // Dual: rechtes Hotend (T1) kann ein anderes Filament haben (z. B. links 2,85 mm, rechts 1,75 mm)
@@ -808,11 +808,26 @@ gcode:
 `;
 }
 
+// Klipper: Heissmessung vorne auf der Hoehe der Prime Line (Y3), X zufaellig zwischen lo und hi,
+// 2. Messung 5 mm weiter in X. Die Prime Line endet links bei xl, 10 mm hinter dem Messbereich.
+// xr = rechter Anfang der Prime Line; ohne Heissmessung laeuft sie wie bisher bis X20.
+// lf = Laenge im Verhaeltnis zur alten Linie (xr bis 20), die Menge je Linie wird damit umgerechnet.
+// Marlin ruft es mit eigenem xr, base (kleinstes X, das die erste Duese erreicht) und x20 (altes Linienende) auf.
+function primeLayout(s, xr = Math.min(180, s.t0xmax - 20), base = 0, x20 = 20) {
+  if (!s.hp) return { xr, xl: x20, lo: 0, hi: 0, lf: 1 };
+  const w = Math.max(0, s.hpmax - s.hpmin);
+  let lo = Math.max(base, s.hpmin), hi = lo + w;
+  const xl = Math.min(hi + 15, xr - 60);
+  if (hi + 15 > xl) { hi = Math.max(base, xl - 15); lo = Math.min(lo, hi); }
+  return { xr, xl, lo, hi, lf: (xr - xl) / (xr - 20) };
+}
+
 function buildMacros(s) {
   const f = Math.pow(1.75 / parseFloat(s.fil), 2);   // gleiches Volumen bei dickerem Filament
+  const pl = primeLayout(s), r1 = n => Math.round(n * 10) / 10;
   // Dual: Menge aus dem filament_diameter des aktiven Extruders (links und rechts koennen verschieden sein)
-  const pm = n => s.dual ? `{"%.1f" % (${n} * pf)}` : Math.round(n * f * 10) / 10;
-  const prime1 = pm(13), prime2 = pm(25), prime3 = pm(37);
+  const pm = n => s.dual ? `{"%.1f" % (${r1(n)} * pf)}` : r1(n * f);
+  const prime1 = pm(13), prime2 = pm(13 + 12 * pl.lf), prime3 = pm(13 + 24 * pl.lf);
   const parkY = s.ymax - 5;
   const parkZ = s.zmax - 5;
   const led = (r, g, b) => `    SET_LED LED="led" RED=${r} GREEN=${g} BLUE=${b} SYNC=0 TRANSMIT=1`;
@@ -1011,10 +1026,11 @@ ${led(1, 0, 0)}
     M109 S{Extrudertemperatur}
 `;
   if (s.hp) o += `
-    # Heissmessung: Hotend dehnt sich aus, Z-Offset an zufaelligem Punkt (${fmt(s.hpmin)} bis ${fmt(s.hpmax)} mm) neu bestimmen
+    # Heissmessung: Hotend dehnt sich aus, Z-Offset neu bestimmen. Vorne auf der Hoehe der Prime Line (Y3),
+    # X zufaellig zwischen ${fmt(pl.lo)} und ${fmt(pl.hi)} mm, 2. Messung 5 mm weiter in X. Die Prime Line beginnt erst bei X${fmt(pl.xl)}.
     M117 Hotend ausdehnen lassen...
     G4 P${Math.round(s.hpwait * 1000)}
-    HOT_Z_PROBE MIN=${fmt(s.hpmin)} MAX=${fmt(s.hpmax)}
+    HOT_Z_PROBE MIN=${fmt(pl.lo)} MAX=${fmt(pl.hi)} Y=3
 `;
   o += `
     # Sense Offset einschalten (nach G28 noetig, Homing schaltet ihn aus; setzt den Offset auf 0)
@@ -1038,11 +1054,11 @@ ${led(1, 0.2353, 0.8824)}
 
     # Prime Line (Menge ${s.dual ? 'aus filament_diameter des aktiven Extruders' : `auf ${s.fil} mm Filament`} umgerechnet): rechts nach links bei Y3,
     # 1 mm versetzt bei Y4 wieder zurueck, damit mehr Material durch die Duese geht
-${s.dual ? '    {% set pf = (1.75 / printer.configfile.settings[printer.toolhead.extruder].filament_diameter|float) ** 2 %}\n' : ''}    G1 X${Math.min(180, s.t0xmax - 20)} Y3 Z0.35 F5000
+${s.dual ? '    {% set pf = (1.75 / printer.configfile.settings[printer.toolhead.extruder].filament_diameter|float) ** 2 %}\n' : ''}    G1 X${pl.xr} Y3 Z0.35 F5000
     G1 F800 E${prime1}
-    G1 X20 E${prime2} F1000
+    G1 X${fmt(pl.xl)} E${prime2} F1000
     G1 Y4 F1000
-    G1 X${Math.min(180, s.t0xmax - 20)} E${prime3} F1000
+    G1 X${pl.xr} E${prime3} F1000
 
     G92 E0
 
@@ -1481,7 +1497,8 @@ function hotProbeBlock(res) {
 ############################
 #  Z-Offset vor dem Druck (Heissmessung)
 ############################
-# Ablauf: zufaelligen Punkt waehlen, 1. PROBE (reinigt die Duese), 2. PROBE 5 mm daneben (zaehlt),
+# Ablauf: zufaelligen Punkt waehlen (PRINT_START: vorne auf der Hoehe der Prime Line, Y3, X zufaellig),
+# 1. PROBE (reinigt die Duese), 2. PROBE 5 mm daneben (zaehlt),
 # Offset = Messwert - Meshhoehe am 2. Punkt. Gilt nur fuer diesen Druck.
 # Voraussetzung: Das Mesh wurde wie in bed_calibrate aufgenommen (Z=0 am Bezugspunkt, Mesh geladen).
 # Liegt der Punkt ausserhalb des Mesh-Bereichs (mesh_min), wird am Rand gerechnet.
@@ -1497,7 +1514,7 @@ gcode:
     {% endif %}
 
 [gcode_macro HOT_Z_PROBE]
-description: Z-Offset heiss messen, 2 Messungen (MIN=30 MAX=50 Zufallspunkt, 2. Messung 5 mm daneben)
+description: Z-Offset heiss messen, 2 Messungen (MIN=20 MAX=40 Y=3: X zufaellig auf der Linie Y3, 2. Messung 5 mm weiter in X; ohne Y Zufallspunkt in X und Y)
 gcode:
     _HOT_Z_CHECK
     {% set lo = params.MIN|default(30)|float %}
@@ -1505,16 +1522,23 @@ gcode:
     # Klipper kennt kein random: Nachkommastellen der CPU-Zeit als Zufallswert
     {% set ct = printer.system_stats.cputime * 1000 %}
     {% set px = lo + (hi - lo) * ((ct|int % 1000) / 1000.0) %}
+    {% if params.Y is defined %}
+    # Vorne auf der Hoehe der Prime Line: Y fest, 2. Punkt 5 mm weiter in X
+    {% set py = params.Y|float %}
+    {% set x2 = px + 5.0 %}
+    {% set y2 = py %}
+    {% else %}
+    # Zufallspunkt in X und Y, 2. Punkt 5 mm daneben, Richtung zufaellig zwischen +X und +Y (Viertelkreis)
     {% set py = lo + (hi - lo) * (((ct * 7.919)|int % 1000) / 1000.0) %}
+    {% set q = ((ct * 31.337)|int % 1000) / 1000.0 %}
+    {% set x2 = px + 5.0 * (1 - q * q) / (1 + q * q) %}
+    {% set y2 = py + 10.0 * q / (1 + q * q) %}
+    {% endif %}
     SET_GCODE_OFFSET Z=0
     G90
     G1 Z10 F3000
     G1 X{"%.1f" % px} Y{"%.1f" % py} F6000
     G1 Z1 F1200
-    # 2. Punkt: 5 mm daneben, Richtung zufaellig zwischen +X und +Y (Viertelkreis)
-    {% set q = ((ct * 31.337)|int % 1000) / 1000.0 %}
-    {% set x2 = px + 5.0 * (1 - q * q) / (1 + q * q) %}
-    {% set y2 = py + 10.0 * q / (1 + q * q) %}
     _HOT_Z_PROBE_STEP2 X={x2} Y={y2}
 
 # 1. Messung: reinigt die Duese (Filamentreste werden gegen das Bett gedrueckt), Ergebnis wird nur angezeigt
@@ -1524,7 +1548,7 @@ gcode:
     PROBE
     _HOT_Z_PROBE_STEP3 X={params.X} Y={params.Y} Z1={${res}}
 
-# 2. Messung: 5 mm daneben (frische Stelle, zufaellige Richtung), diese zaehlt
+# 2. Messung: 5 mm daneben (frische Stelle), diese zaehlt
 [gcode_macro _HOT_Z_PROBE_STEP3]
 gcode:
     G1 Z5 F3000
@@ -1835,7 +1859,8 @@ path: ~/printer_data/gcodes
 function buildSkiprMacros(s) {
   const two = s.twoin1;
   const f = Math.pow(1.75 / parseFloat(s.fil), 2);   // gleiches Volumen bei dickerem Filament
-  const prime1 = Math.round(13 * f * 10) / 10, prime2 = Math.round(25 * f * 10) / 10, prime3 = Math.round(37 * f * 10) / 10;
+  const pl = primeLayout(s), r1 = n => Math.round(n * 10) / 10;
+  const prime1 = r1(13 * f), prime2 = r1((13 + 12 * pl.lf) * f), prime3 = r1((13 + 24 * pl.lf) * f);
   const parkY = s.ymax - 5, parkZ = s.zmax - 5;
   let o = `################################################################################
 # Makros für ${s.model} mit MKS SKIPR, ${two ? '2in1-Hotend' : 'Single Extruder'} (erzeugt mit dem Config Creator)
@@ -1929,10 +1954,11 @@ gcode:
     PROBE_RESET
 `;
   if (s.hp) o += `
-    # Heissmessung: Hotend dehnt sich aus, Z-Offset an zufaelligem Punkt (${fmt(s.hpmin)} bis ${fmt(s.hpmax)} mm) neu bestimmen
+    # Heissmessung: Hotend dehnt sich aus, Z-Offset neu bestimmen. Vorne auf der Hoehe der Prime Line (Y3),
+    # X zufaellig zwischen ${fmt(pl.lo)} und ${fmt(pl.hi)} mm, 2. Messung 5 mm weiter in X. Die Prime Line beginnt erst bei X${fmt(pl.xl)}.
     M117 Hotend ausdehnen lassen...
     G4 P${Math.round(s.hpwait * 1000)}
-    HOT_Z_PROBE MIN=${fmt(s.hpmin)} MAX=${fmt(s.hpmax)}
+    HOT_Z_PROBE MIN=${fmt(pl.lo)} MAX=${fmt(pl.hi)} Y=3
 `;
   o += `
     # Extruder zurücksetzen & leichter Retract
@@ -1942,11 +1968,11 @@ gcode:
 
     # Prime Line (Menge auf ${s.fil} mm Filament umgerechnet): rechts nach links bei Y3,
     # 1 mm versetzt bei Y4 wieder zurueck, damit mehr Material durch die Duese geht
-    G1 X${Math.min(180, s.t0xmax - 20)} Y3 Z0.35 F5000
+    G1 X${pl.xr} Y3 Z0.35 F5000
     G1 F800 E${prime1}
-    G1 X20 E${prime2} F1000
+    G1 X${fmt(pl.xl)} E${prime2} F1000
     G1 Y4 F1000
-    G1 X${Math.min(180, s.t0xmax - 20)} E${prime3} F1000
+    G1 X${pl.xr} E${prime3} F1000
 
     G92 E0
 
@@ -2087,8 +2113,8 @@ const FORM_DEFAULTS = {
  "v:zmin": "",
  "c:zinv": true,
  "c:hp": false,
- "v:hpmin": "30",
- "v:hpmax": "50",
+ "v:hpmin": "20",
+ "v:hpmax": "40",
  "v:hpwait": "45",
  "c:guard": true,
  "c:eon": true,

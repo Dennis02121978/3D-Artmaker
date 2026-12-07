@@ -783,9 +783,9 @@ PY
         v:zmin "Z min / Überfahrweg" mm
     ask_bool c:zinv "Z-Endstop" "Endstop-Pin $(fget v:zpin) invertieren (\"!\" davor)?\n\nSo ist es bei allen Renkforce-Druckern. Nach dem Start mit QUERY_ENDSTOPS prüfen: frei = open."
     if [ "$EXTR" != 2in1 ]; then
-        ask_bool c:hp "Heißmessung" "Vor jedem Druck heiß mit PROBE messen und den Z-Offset setzen?\n\nDie Düse berührt dabei das Bett an einem Zufallspunkt. Das Mesh muss wie in bed_calibrate aufgenommen sein."
-        [ "$(fget c:hp)" = ja ] && edit_values "Heißmessung" "Zufallspunkt in X und Y zwischen „von“ und „bis“, Wartezeit nach dem Aufheizen." \
-            v:hpmin "Zufallspunkt von" mm v:hpmax "Zufallspunkt bis" mm v:hpwait "Wartezeit nach dem Aufheizen" s
+        ask_bool c:hp "Heißmessung" "Vor jedem Druck heiß mit PROBE messen und den Z-Offset setzen?\n\nDie Düse berührt dabei das Bett vorne auf dem Streifen der Prime Line (Y 3), X zufällig. Das Mesh muss wie in bed_calibrate aufgenommen sein."
+        [ "$(fget c:hp)" = ja ] && edit_values "Heißmessung" "Gemessen wird vorne bei Y 3 (wie die Prime Line), X zufällig zwischen „von“ und „bis“, die 2. Messung 5 mm weiter in X. Die Prime Line beginnt 10 mm dahinter." \
+            v:hpmin "Messpunkt X von" mm v:hpmax "Messpunkt X bis" mm v:hpwait "Wartezeit nach dem Aufheizen" s
     fi
 
     # Seite DMS (nur Renkforce-Board)
@@ -3071,6 +3071,130 @@ upgrade_hotzmsg() {
     done
 }
 
+# Ab 1.7.49: Heissmessung vorne auf der Hoehe der Prime Line (Y3), X zufaellig, 2. Messung 5 mm weiter in X.
+# Die Prime Line endet links 10 mm hinter dem Messbereich und foerdert entsprechend weniger.
+# Alte Vorgabe 30 bis 50 (X und Y) wird zu X 20 bis 40, eigene Werte bleiben als X-Bereich.
+hotzline_file() {   # Datenordner -> Datei mit HOT_Z_PROBE ohne Y-Linie (genau eine)
+    local f files=()
+    for f in "$1"/config/*.cfg "$1/config/$RFD"/*.cfg; do
+        grep -qs '^\[gcode_macro HOT_Z_PROBE\]' "$f" && grep -qsE '^ +HOT_Z_PROBE MIN=[0-9.]+ MAX=[0-9.]+ *$' "$f" \
+            && ! grep -qsF 'params.Y is defined' "$f" && files+=("$f")
+    done
+    [ ${#files[@]} -eq 1 ] && echo "${files[0]}"
+}
+hotzline_patch() {   # EIN AUS -> 0 = geaendert, sonst nicht erkannt; gibt "LO HI XL" aus
+    python3 - "$1" "$2" <<'PY'
+import re, sys
+A_MAC = """    {% set px = lo + (hi - lo) * ((ct|int % 1000) / 1000.0) %}
+    {% set py = lo + (hi - lo) * (((ct * 7.919)|int % 1000) / 1000.0) %}
+    SET_GCODE_OFFSET Z=0
+    G90
+    G1 Z10 F3000
+    G1 X{"%.1f" % px} Y{"%.1f" % py} F6000
+    G1 Z1 F1200
+    # 2. Punkt: 5 mm daneben, Richtung zufaellig zwischen +X und +Y (Viertelkreis)
+    {% set q = ((ct * 31.337)|int % 1000) / 1000.0 %}
+    {% set x2 = px + 5.0 * (1 - q * q) / (1 + q * q) %}
+    {% set y2 = py + 10.0 * q / (1 + q * q) %}
+"""
+B_MAC = """    {% set px = lo + (hi - lo) * ((ct|int % 1000) / 1000.0) %}
+    {% if params.Y is defined %}
+    # Vorne auf der Hoehe der Prime Line: Y fest, 2. Punkt 5 mm weiter in X
+    {% set py = params.Y|float %}
+    {% set x2 = px + 5.0 %}
+    {% set y2 = py %}
+    {% else %}
+    # Zufallspunkt in X und Y, 2. Punkt 5 mm daneben, Richtung zufaellig zwischen +X und +Y (Viertelkreis)
+    {% set py = lo + (hi - lo) * (((ct * 7.919)|int % 1000) / 1000.0) %}
+    {% set q = ((ct * 31.337)|int % 1000) / 1000.0 %}
+    {% set x2 = px + 5.0 * (1 - q * q) / (1 + q * q) %}
+    {% set y2 = py + 10.0 * q / (1 + q * q) %}
+    {% endif %}
+    SET_GCODE_OFFSET Z=0
+    G90
+    G1 Z10 F3000
+    G1 X{"%.1f" % px} Y{"%.1f" % py} F6000
+    G1 Z1 F1200
+"""
+E = r'(\{"%\.1f" % \(([0-9.]+) \* pf\)\}|[0-9.]+)'
+PRIME = re.compile(r'(?m)^    G1 X([0-9.]+) Y3 Z0\.35 F5000\n    G1 F800 E' + E + r'\n    G1 X20 E' + E +
+                   r' F1000\n    G1 Y4 F1000\n    G1 X([0-9.]+) E' + E + r' F1000\n')
+CALL = re.compile(r'(?m)^( +)HOT_Z_PROBE MIN=([0-9.]+) MAX=([0-9.]+) *\n')
+COMMENT = re.compile(r'(?m)^ +# Heissmessung: Hotend dehnt sich aus, Z-Offset an zufaelligem Punkt \([^)]*\) neu bestimmen\n')
+def g(v): return ('%.1f' % v).rstrip('0').rstrip('.')
+def patch(s):
+    if 'params.Y is defined' in s or s.count(A_MAC) != 1: return None
+    calls = CALL.findall(s); primes = PRIME.findall(s)
+    if len(calls) != 1 or len(primes) != 1: return None
+    ind, lo, hi = calls[0][0], float(calls[0][1]), float(calls[0][2])
+    if (lo, hi) == (30, 50): lo, hi = 20, 40
+    w = max(0, hi - lo); lo = max(0, lo); hi = lo + w
+    pm = PRIME.search(s); xr = float(pm.group(1))
+    if float(pm.group(6)) != xr: return None
+    xl = min(hi + 15, xr - 60)
+    if hi + 15 > xl: hi = max(0, xl - 15); lo = min(lo, hi)
+    lf = (xr - xl) / (xr - 20)
+    def num(m_all, m_n):   # Menge (Zahl oder Jinja mit pf) -> (Wert, ist_jinja)
+        return (float(m_n), True) if m_n else (float(m_all), False)
+    (e1, j1), (e2, j2), (e3, j3) = num(pm.group(2), pm.group(3)), num(pm.group(4), pm.group(5)), num(pm.group(7), pm.group(8))
+    def out(v, j): return '{"%%.1f" %% (%s * pf)}' % g(v) if j else g(v)
+    n2, n3 = e1 + (e2 - e1) * lf, e1 + (e3 - e1) * lf
+    prime = ('    G1 X%s Y3 Z0.35 F5000\n    G1 F800 E%s\n    G1 X%s E%s F1000\n    G1 Y4 F1000\n    G1 X%s E%s F1000\n'
+             % (pm.group(1), pm.group(2), g(xl), out(n2, j2), pm.group(1), out(n3, j3)))
+    s = s[:pm.start()] + prime + s[pm.end():]
+    s = CALL.sub('%sHOT_Z_PROBE MIN=%s MAX=%s Y=3\n' % (ind, g(lo), g(hi)), s, count=1)
+    s = COMMENT.sub('    # Heissmessung: Hotend dehnt sich aus, Z-Offset neu bestimmen. Vorne auf der Hoehe der Prime Line (Y3),\n'
+                    '    # X zufaellig zwischen %s und %s mm, 2. Messung 5 mm weiter in X. Die Prime Line beginnt erst bei X%s.\n'
+                    % (g(lo), g(hi), g(xl)), s, count=1)
+    s = s.replace(A_MAC, B_MAC)
+    s = re.sub(r'(?m)^(\[gcode_macro HOT_Z_PROBE\]\n)description: .*\n',
+               r'\1description: Z-Offset heiss messen, 2 Messungen (MIN=20 MAX=40 Y=3: X zufaellig auf der Linie Y3, 2. Messung 5 mm weiter in X; ohne Y Zufallspunkt in X und Y)\n', s, count=1)
+    s = s.replace('# 2. Messung: 5 mm daneben (frische Stelle, zufaellige Richtung), diese zaehlt', '# 2. Messung: 5 mm daneben (frische Stelle), diese zaehlt')
+    s = s.replace('# Ablauf: zufaelligen Punkt waehlen, 1. PROBE (reinigt die Duese), 2. PROBE 5 mm daneben (zaehlt),',
+                  '# Ablauf: zufaelligen Punkt waehlen (PRINT_START: vorne auf der Hoehe der Prime Line, Y3, X zufaellig),\n# 1. PROBE (reinigt die Duese), 2. PROBE 5 mm daneben (zaehlt),')
+    print('%s %s %s' % (g(lo), g(hi), g(xl)))
+    return s
+t = patch(open(sys.argv[1], encoding='utf-8').read())
+if t is None: sys.exit(2)
+open(sys.argv[2], 'w', encoding='utf-8').write(t)
+PY
+}
+upgrade_hotzline() {
+    local d m todo=() list=""
+    for d in "$KHOME/printer_data" "$KHOME"/printer_*_data; do
+        m=$(hotzline_file "$d") || continue
+        [ -n "$m" ] && { todo+=("$d"); list+="  ~/${d##*/}\n"; }
+    done
+    [ ${#todo[@]} -gt 0 ] || return 0
+    head1 "Heißmessung vorne auf der Prime-Line-Höhe"
+    ui_yesno "Heißmessung" "Heißmessung (HOT_Z_PROBE) vorne auf dem Streifen der Prime Line machen?\n\nGemessen wird dann bei Y 3 (wie die Prime Line), X zufällig zwischen 20 und 40 mm, die 2. Messung 5 mm weiter in X. Die Prime Line beginnt erst 10 mm dahinter und ist entsprechend kürzer. Eigene Werte für „von/bis“ bleiben als X-Bereich.\n\n$list\nVorher wird die Config gesichert, danach startet Klipper neu." || return 0
+    local name svc port before r
+    for d in "${todo[@]}"; do
+        name=${d##*/}; port=$(moonraker_port "$d"); m=$(hotzline_file "$d")
+        if printer_busy "$port"; then warn "~/$name: Der Drucker arbeitet gerade ($BUSY_WHY), übersprungen. Bitte später noch einmal."; continue; fi
+        svc=$(klipper_service_for "$d") || { warn "~/$name: Klipper-Dienst nicht gefunden, übersprungen"; continue; }
+        if [ "$PROBE" = 1 ]; then say "  [Probe] ~/$name: Heißmessung vorne auf der Prime-Line-Höhe (${m##*/}), $svc neu starten"; continue; fi
+        cp "$m" "$WORK/hl.alt" || continue
+        r=$(hotzline_patch "$WORK/hl.alt" "$WORK/hl.neu") || { warn "~/$name: HOT_Z_PROBE oder Prime Line in ${m##*/} nicht erkannt (selbst geändert?), nichts geändert"; continue; }
+        need_sudo
+        urun mkdir -p "$KHOME/3dartmaker-backup"
+        urun tar czf "$KHOME/3dartmaker-backup/config-$name-hotzline-$STAMP.tar.gz" -C "$d" config \
+            || { warn "~/$name: Sicherung fehlgeschlagen, nichts geändert"; continue; }
+        chmod a+x "$WORK"; chmod a+r "$WORK"/hl.*
+        before=$(klipper_state "$port")
+        urun cp -f "$WORK/hl.neu" "$m"
+        run sudo systemctl restart "$svc"
+        set -- $r
+        if klipper_wait "$port"; then ok "~/$name: Heißmessung bei Y 3, X $1 bis $2 mm, Prime Line ab X $3, $svc neu gestartet"
+        elif [ "$before" = ready ]; then
+            urun cp -f "$WORK/hl.alt" "$m"
+            run sudo systemctl restart "$svc"
+            warn "~/$name: Klipper wurde nicht bereit, die alte Config ist wieder eingespielt"
+        else warn "~/$name: geändert. Klipper war schon vorher nicht bereit, bitte in Mainsail prüfen."; fi
+        rm -f "$WORK"/hl.*
+    done
+}
+
 # Ab 1.7.27: Klon-Druck nur mit gleichem Filament und gleicher Duese links und rechts.
 # Alte klon.cfg (ohne _KLON_SPERRE) erneuern, der eingestellte Mindestabstand (variable_gap) bleibt.
 # Sind Filament oder Duese verschieden, kommt der Klon-Druck ganz heraus ([include klon.cfg] und klon.cfg).
@@ -3239,6 +3363,7 @@ do_upgrade() {
     upgrade_zofs
     upgrade_hotz
     upgrade_hotzmsg
+    upgrade_hotzline
     upgrade_scroll
     upgrade_keystep
     upgrade_hbscan
@@ -3279,7 +3404,7 @@ do_install() {
     apply_config
     restart_klipper
     # Behaltene Config: den Z-Max-Endstop dazu eintragen (RF2000 / RF2000 v2)
-    [ "$CONFIG_CHOICE" = keep ] && { upgrade_rfdir; upgrade_zmax; upgrade_output_macro; upgrade_zvel; upgrade_extrude; upgrade_m600; upgrade_zjog; upgrade_klon; upgrade_klonsperre; upgrade_klonsense; upgrade_flowcomp; upgrade_flowthr; upgrade_flowneg; upgrade_zofs; upgrade_hotz; upgrade_hotzmsg; upgrade_scroll; upgrade_keystep; upgrade_hbscan; upgrade_outputs; }
+    [ "$CONFIG_CHOICE" = keep ] && { upgrade_rfdir; upgrade_zmax; upgrade_output_macro; upgrade_zvel; upgrade_extrude; upgrade_m600; upgrade_zjog; upgrade_klon; upgrade_klonsperre; upgrade_klonsense; upgrade_flowcomp; upgrade_flowthr; upgrade_flowneg; upgrade_zofs; upgrade_hotz; upgrade_hotzmsg; upgrade_hotzline; upgrade_scroll; upgrade_keystep; upgrade_hbscan; upgrade_outputs; }
     upgrade_hotend
     install_theme
     install_commands

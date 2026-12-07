@@ -737,6 +737,16 @@ Beim Dual können die beiden Hotends verschiedenes Filament haben, zum Beispiel 
 
 Ältere Configs rechnen die Prime Line weiter mit festen Werten. Für ein anderes Filament rechts trägst du den Durchmesser in `[extruder1]` ein oder erzeugst die Config neu.
 
+### Heißmessung vorne auf der Prime-Line-Höhe (ab 1.7.49)
+
+Die Heißmessung (`HOT_Z_PROBE` in PRINT_START) misst nicht mehr an einem Zufallspunkt bis Y 50 auf der Druckfläche, sondern vorne auf dem Streifen der Prime Line, der im Slicer gesperrt ist:
+
+- **Y 3** wie die Prime Line, **X zufällig** zwischen „von“ und „bis“ (Vorgabe 20 bis 40 mm), die 2. Messung **5 mm weiter in X**. Aufruf: `HOT_Z_PROBE MIN=20 MAX=40 Y=3`. Ohne `Y=` misst das Makro wie bisher an einem Zufallspunkt in X und Y.
+- Die **Prime Line** beginnt erst 10 mm hinter dem Messbereich (Vorgabe X 55 statt X 20) und fördert entsprechend weniger. Ohne Heißmessung bleibt sie wie bisher.
+- Y 3 liegt vor dem Bettnetz (`mesh_min` Y 10), Klipper rechnet dort mit der vordersten Reihe.
+
+**Vorhandene Configs:** `3DArtmaker-upgrade` fragt nach und stellt `macros.cfg` um (Makro, Aufruf in PRINT_START, Prime Line; mit Sicherung, danach Klipper-Neustart). Die alte Vorgabe 30 bis 50 wird zu X 20 bis 40, eigene Werte bleiben als X-Bereich. Ein selbst geändertes PRINT_START oder eine andere Prime Line bleibt unverändert. Marlin kann das ab v1.0.36 (`M3901 L… H… Y…`, Start-G-Code aus dem Config Creator).
+
 ### Heißmessung: Messwerte bei einem Abbruch (ab 1.7.48)
 
 Weicht die Heißmessung (`HOT_Z_PROBE` in PRINT_START) mehr als 0,5 mm vom Bettnetz ab, bricht der Druck ab: „HOT_Z_PROBE: Offset … mm ist unplausibel (>0.5)“. Bisher stand nur der Unterschied da. Jetzt zeigt die Konsole in Mainsail vorher:
