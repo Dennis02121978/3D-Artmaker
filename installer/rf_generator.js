@@ -1538,19 +1538,36 @@ gcode:
     {% set mz = printer.toolhead.position.z - printer.gcode_move.gcode_position.z %}
     _HOT_Z_CHECK
     PROBE
-    _HOT_Z_PROBE_STEP5 MZ={mz} Z1={params.Z1}
+    _HOT_Z_PROBE_STEP5 MZ={mz} Z1={params.Z1} X={params.X} Y={params.Y}
 
 [gcode_macro _HOT_Z_PROBE_STEP5]
 gcode:
     {% set z2 = ${res} %}
     {% set d = z2 - params.MZ|float %}
+    {% set z1 = params.Z1|float %}
+    {% set mz = params.MZ|float %}
     {% if d|abs > 0.5 %}
+    # Erst die Werte ausgeben und die Duese anheben, dann abbrechen (action_raise_error wirkt schon beim
+    # Auswerten des Makros, Befehle davor im selben Makro wuerden nicht mehr laufen)
     G1 Z10 F3000
-    {action_raise_error("HOT_Z_PROBE: Offset %.3f mm ist unplausibel (>0.5). Abbruch. Mesh/Bezugspunkt und Duese pruefen." % d)}
+    RESPOND TYPE=error MSG="Heissmessung bei X{"%.1f" % (params.X|default(0)|float)} Y{"%.1f" % (params.Y|default(0)|float)}: 1. Messung {"%.3f" % z1} mm, 2. Messung {"%.3f" % z2} mm, Bettnetz an dieser Stelle {"%.3f" % mz} mm, Unterschied {"%+.3f" % d} mm (erlaubt 0,5 mm)"
+    {% if (z1 - z2)|abs > 0.2 %}
+    RESPOND TYPE=error MSG="1. und 2. Messung liegen {"%.2f" % ((z1 - z2)|abs)} mm auseinander: Wahrscheinlich klebt Filament an der Duese. Duese heiss reinigen und den Druck neu starten."
+    {% elif d > 0 %}
+    RESPOND TYPE=error MSG="Die Duese beruehrt das Bett {"%.2f" % d} mm frueher, als das Bettnetz erwartet. Duese oder Hotend gewechselt bzw. verschoben, andere Druckplatte? Mit bed_calibrate Bezugspunkt und Bettnetz neu messen."
+    {% else %}
+    RESPOND TYPE=error MSG="Die Duese beruehrt das Bett {"%.2f" % (-d)} mm spaeter, als das Bettnetz erwartet. Druckplatte oder Hotend verschoben, Bettnetz alt? Mit bed_calibrate Bezugspunkt und Bettnetz neu messen."
     {% endif %}
+    _HOT_Z_PROBE_FAIL D={d}
+    {% else %}
     SET_GCODE_OFFSET Z={d}
-    RESPOND MSG="Heissmessung: 1. Messung {"%.3f" % (params.Z1|float)} mm, 2. Messung {"%.3f" % z2} mm. Z-Offset {"%.3f" % d} mm (gilt fuer diesen Druck)"
+    RESPOND MSG="Heissmessung: 1. Messung {"%.3f" % z1} mm, 2. Messung {"%.3f" % z2} mm, Bettnetz {"%.3f" % mz} mm. Z-Offset {"%.3f" % d} mm (gilt fuer diesen Druck)"
     G1 Z10 F3000
+    {% endif %}
+
+[gcode_macro _HOT_Z_PROBE_FAIL]
+gcode:
+    {action_raise_error("HOT_Z_PROBE: Offset %.3f mm ist unplausibel (>0.5). Abbruch. Messwerte und Hinweis stehen in der Konsole darueber." % (params.D|float))}
 `;
 }
 

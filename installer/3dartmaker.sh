@@ -2979,6 +2979,98 @@ upgrade_hotz() {
     done
 }
 
+# Ab 1.7.48: HOT_Z_PROBE meldet bei einem Abbruch die Messwerte (1./2. Messung, Bettnetz, Stelle) und
+# einen Hinweis auf die Ursache, hebt die Duese an und bricht erst danach ab (_HOT_Z_PROBE_FAIL).
+hotzmsg_file() {   # Datenordner -> Datei mit dem alten Abbruch (genau eine)
+    local f files=()
+    for f in "$1"/config/*.cfg "$1/config/$RFD"/*.cfg; do
+        grep -qsF 'Abbruch. Mesh/Bezugspunkt und Duese pruefen." % d)}' "$f" \
+            && ! grep -qs '_HOT_Z_PROBE_FAIL' "$f" && files+=("$f")
+    done
+    [ ${#files[@]} -eq 1 ] && echo "${files[0]}"
+}
+hotzmsg_patch() {   # EIN AUS -> 0 = geaendert, sonst nicht erkannt
+    python3 - "$1" "$2" <<'PY'
+import sys
+A_CALL = '    _HOT_Z_PROBE_STEP5 MZ={mz} Z1={params.Z1}\n'
+B_CALL = '    _HOT_Z_PROBE_STEP5 MZ={mz} Z1={params.Z1} X={params.X} Y={params.Y}\n'
+A_ERR = '''    {% if d|abs > 0.5 %}
+    G1 Z10 F3000
+    {action_raise_error("HOT_Z_PROBE: Offset %.3f mm ist unplausibel (>0.5). Abbruch. Mesh/Bezugspunkt und Duese pruefen." % d)}
+    {% endif %}
+    SET_GCODE_OFFSET Z={d}
+    RESPOND MSG="Heissmessung: 1. Messung {"%.3f" % (params.Z1|float)} mm, 2. Messung {"%.3f" % z2} mm. Z-Offset {"%.3f" % d} mm (gilt fuer diesen Druck)"
+    G1 Z10 F3000
+'''
+B_ERR = '''    {% set z1 = params.Z1|float %}
+    {% set mz = params.MZ|float %}
+    {% if d|abs > 0.5 %}
+    # Erst die Werte ausgeben und die Duese anheben, dann abbrechen (action_raise_error wirkt schon beim
+    # Auswerten des Makros, Befehle davor im selben Makro wuerden nicht mehr laufen)
+    G1 Z10 F3000
+    RESPOND TYPE=error MSG="Heissmessung bei X{"%.1f" % (params.X|default(0)|float)} Y{"%.1f" % (params.Y|default(0)|float)}: 1. Messung {"%.3f" % z1} mm, 2. Messung {"%.3f" % z2} mm, Bettnetz an dieser Stelle {"%.3f" % mz} mm, Unterschied {"%+.3f" % d} mm (erlaubt 0,5 mm)"
+    {% if (z1 - z2)|abs > 0.2 %}
+    RESPOND TYPE=error MSG="1. und 2. Messung liegen {"%.2f" % ((z1 - z2)|abs)} mm auseinander: Wahrscheinlich klebt Filament an der Duese. Duese heiss reinigen und den Druck neu starten."
+    {% elif d > 0 %}
+    RESPOND TYPE=error MSG="Die Duese beruehrt das Bett {"%.2f" % d} mm frueher, als das Bettnetz erwartet. Duese oder Hotend gewechselt bzw. verschoben, andere Druckplatte? Mit bed_calibrate Bezugspunkt und Bettnetz neu messen."
+    {% else %}
+    RESPOND TYPE=error MSG="Die Duese beruehrt das Bett {"%.2f" % (-d)} mm spaeter, als das Bettnetz erwartet. Druckplatte oder Hotend verschoben, Bettnetz alt? Mit bed_calibrate Bezugspunkt und Bettnetz neu messen."
+    {% endif %}
+    _HOT_Z_PROBE_FAIL D={d}
+    {% else %}
+    SET_GCODE_OFFSET Z={d}
+    RESPOND MSG="Heissmessung: 1. Messung {"%.3f" % z1} mm, 2. Messung {"%.3f" % z2} mm, Bettnetz {"%.3f" % mz} mm. Z-Offset {"%.3f" % d} mm (gilt fuer diesen Druck)"
+    G1 Z10 F3000
+    {% endif %}
+
+[gcode_macro _HOT_Z_PROBE_FAIL]
+gcode:
+    {action_raise_error("HOT_Z_PROBE: Offset %.3f mm ist unplausibel (>0.5). Abbruch. Messwerte und Hinweis stehen in der Konsole darueber." % (params.D|float))}
+'''
+def patch(s):
+    if '_HOT_Z_PROBE_FAIL' in s or s.count(A_CALL) != 1 or s.count(A_ERR) != 1:
+        return None
+    return s.replace(A_CALL, B_CALL).replace(A_ERR, B_ERR)
+t = patch(open(sys.argv[1], encoding='utf-8').read())
+if t is None: sys.exit(2)
+open(sys.argv[2], 'w', encoding='utf-8').write(t)
+PY
+}
+upgrade_hotzmsg() {
+    local d m todo=() list=""
+    for d in "$KHOME/printer_data" "$KHOME"/printer_*_data; do
+        m=$(hotzmsg_file "$d") || continue
+        [ -n "$m" ] && { todo+=("$d"); list+="  ~/${d##*/}\n"; }
+    done
+    [ ${#todo[@]} -gt 0 ] || return 0
+    head1 "Heißmessung: Meldung bei Abbruch"
+    ui_yesno "Heißmessung" "Meldung der Heißmessung (HOT_Z_PROBE) erweitern?\n\nBricht sie ab (Unterschied über 0,5 mm), zeigt sie dann 1. und 2. Messung, den Wert des Bettnetzes, die Stelle und einen Hinweis auf die Ursache (Düse verschmutzt oder Bettnetz/Bezugspunkt neu messen). Die Düse fährt vor dem Abbruch nach oben.\n\n$list\nAm Messen ändert sich nichts. Vorher wird die Config gesichert, danach startet Klipper neu." || return 0
+    local name svc port before
+    for d in "${todo[@]}"; do
+        name=${d##*/}; port=$(moonraker_port "$d"); m=$(hotzmsg_file "$d")
+        if printer_busy "$port"; then warn "~/$name: Der Drucker arbeitet gerade ($BUSY_WHY), übersprungen. Bitte später noch einmal."; continue; fi
+        svc=$(klipper_service_for "$d") || { warn "~/$name: Klipper-Dienst nicht gefunden, übersprungen"; continue; }
+        if [ "$PROBE" = 1 ]; then say "  [Probe] ~/$name: Meldung der Heißmessung erweitern (${m##*/}), $svc neu starten"; continue; fi
+        cp "$m" "$WORK/hm.alt" || continue
+        hotzmsg_patch "$WORK/hm.alt" "$WORK/hm.neu" || { warn "~/$name: HOT_Z_PROBE in ${m##*/} nicht erkannt (selbst geändert?), nichts geändert"; continue; }
+        need_sudo
+        urun mkdir -p "$KHOME/3dartmaker-backup"
+        urun tar czf "$KHOME/3dartmaker-backup/config-$name-hotzmsg-$STAMP.tar.gz" -C "$d" config \
+            || { warn "~/$name: Sicherung fehlgeschlagen, nichts geändert"; continue; }
+        chmod a+x "$WORK"; chmod a+r "$WORK"/hm.*
+        before=$(klipper_state "$port")
+        urun cp -f "$WORK/hm.neu" "$m"
+        run sudo systemctl restart "$svc"
+        if klipper_wait "$port"; then ok "~/$name: Meldung der Heißmessung erweitert, $svc neu gestartet"
+        elif [ "$before" = ready ]; then
+            urun cp -f "$WORK/hm.alt" "$m"
+            run sudo systemctl restart "$svc"
+            warn "~/$name: Klipper wurde nicht bereit, die alte Config ist wieder eingespielt"
+        else warn "~/$name: geändert. Klipper war schon vorher nicht bereit, bitte in Mainsail prüfen."; fi
+        rm -f "$WORK"/hm.*
+    done
+}
+
 # Ab 1.7.27: Klon-Druck nur mit gleichem Filament und gleicher Duese links und rechts.
 # Alte klon.cfg (ohne _KLON_SPERRE) erneuern, der eingestellte Mindestabstand (variable_gap) bleibt.
 # Sind Filament oder Duese verschieden, kommt der Klon-Druck ganz heraus ([include klon.cfg] und klon.cfg).
@@ -3146,6 +3238,7 @@ do_upgrade() {
     upgrade_flowneg
     upgrade_zofs
     upgrade_hotz
+    upgrade_hotzmsg
     upgrade_scroll
     upgrade_keystep
     upgrade_hbscan
@@ -3186,7 +3279,7 @@ do_install() {
     apply_config
     restart_klipper
     # Behaltene Config: den Z-Max-Endstop dazu eintragen (RF2000 / RF2000 v2)
-    [ "$CONFIG_CHOICE" = keep ] && { upgrade_rfdir; upgrade_zmax; upgrade_output_macro; upgrade_zvel; upgrade_extrude; upgrade_m600; upgrade_zjog; upgrade_klon; upgrade_klonsperre; upgrade_klonsense; upgrade_flowcomp; upgrade_flowthr; upgrade_flowneg; upgrade_zofs; upgrade_hotz; upgrade_scroll; upgrade_keystep; upgrade_hbscan; upgrade_outputs; }
+    [ "$CONFIG_CHOICE" = keep ] && { upgrade_rfdir; upgrade_zmax; upgrade_output_macro; upgrade_zvel; upgrade_extrude; upgrade_m600; upgrade_zjog; upgrade_klon; upgrade_klonsperre; upgrade_klonsense; upgrade_flowcomp; upgrade_flowthr; upgrade_flowneg; upgrade_zofs; upgrade_hotz; upgrade_hotzmsg; upgrade_scroll; upgrade_keystep; upgrade_hbscan; upgrade_outputs; }
     upgrade_hotend
     install_theme
     install_commands

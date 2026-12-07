@@ -737,6 +737,15 @@ Beim Dual können die beiden Hotends verschiedenes Filament haben, zum Beispiel 
 
 Ältere Configs rechnen die Prime Line weiter mit festen Werten. Für ein anderes Filament rechts trägst du den Durchmesser in `[extruder1]` ein oder erzeugst die Config neu.
 
+### Heißmessung: Messwerte bei einem Abbruch (ab 1.7.48)
+
+Weicht die Heißmessung (`HOT_Z_PROBE` in PRINT_START) mehr als 0,5 mm vom Bettnetz ab, bricht der Druck ab: „HOT_Z_PROBE: Offset … mm ist unplausibel (>0.5)“. Bisher stand nur der Unterschied da. Jetzt zeigt die Konsole in Mainsail vorher:
+
+- die Stelle (X/Y), die 1. und 2. Messung, den Wert des Bettnetzes dort und den Unterschied,
+- einen Hinweis: Liegen 1. und 2. Messung mehr als 0,2 mm auseinander, klebt meist Filament an der Düse (heiß reinigen). Sonst passen Bettnetz und Bezugspunkt nicht mehr zum Drucker (Düse oder Hotend gewechselt bzw. verschoben, andere Druckplatte, altes Bettnetz): `bed_calibrate` neu machen.
+
+Die Düse fährt vor dem Abbruch 10 mm nach oben (vorher blieb sie am Bett). Am Messen ändert sich nichts. **Vorhandene Configs:** `3DArtmaker-upgrade` fragt nach und stellt die `macros.cfg` um (mit Sicherung). Ein selbst geändertes Makro bleibt unverändert.
+
 ### Neue Config: alte Dateien in den Backup-Ordner (ab 1.7.47)
 
 Wählst du im Installer „Config erzeugen“ oder „ZIP aus dem Config Creator“ und ersetzt die Config, verschiebt er alle bisherigen `.cfg`-Dateien (Config-Ordner und `3D-Artmaker-RF`, auch eigene Dateien und die `printer-DATUM.cfg` von SAVE_CONFIG) und `LIESMICH.txt` nach `~/3dartmaker-backup/config-DATUM_ZEIT/`. Danach liegen nur die neuen Dateien da, keine Reste wie eine alte `offset_test.cfg`.
