@@ -560,7 +560,7 @@ choose_config() {
 # Eine vorhandene printer.cfg wird nur nach ausdruecklichem Ja ersetzt (Vorgabe Nein, auch mit --ja)
 protect_printer_cfg() {
     [ "$CONFIG_CHOICE" != keep ] && [ -f "$KHOME/$TARGET_DIR/config/printer.cfg" ] || return 0
-    ui_yesno "printer.cfg ist schon da" "In ~/$TARGET_DIR/config gibt es schon eine printer.cfg.\n\nJA: Sie wird ERSETZT. Eigene Änderungen gehen verloren (die alte Config liegt danach in ~/3dartmaker-backup).\n\nNEIN: Sie bleibt erhalten, es wird nur Fehlendes ergänzt (Z-Max-Endstop, Display, LED).\n\nprinter.cfg ersetzen?" nein && return 0
+    ui_yesno "printer.cfg ist schon da" "In ~/$TARGET_DIR/config gibt es schon eine printer.cfg.\n\nJA: Die Config wird ERSETZT. Alle bisherigen .cfg-Dateien (auch eigene) kommen nach ~/3dartmaker-backup/config-…, danach gibt es nur die neuen Dateien. Gespeicherte Kalibrierwerte (PID, Bettnetz, Z …) kannst du übernehmen. Es bleiben moonraker.conf, mainsail.cfg und die Display-Einstellungen (rf_variables.cfg).\n\nNEIN: Die printer.cfg bleibt erhalten, es wird nur Fehlendes ergänzt (Z-Max-Endstop, Display, LED).\n\nConfig ersetzen?" nein && return 0
     CONFIG_CHOICE=keep
     say "  printer.cfg bleibt erhalten, es wird nur Fehlendes ergänzt."
 }
@@ -942,6 +942,39 @@ if drop:
 PY
 }
 
+# Abfrage: SAVE_CONFIG der alten printer.cfg in die neue uebernehmen (alte Datei, neue Datei)
+ask_keep_autosave() {
+    local r
+    grep -qs '^#\*# <-* SAVE_CONFIG' "$1" || return 0
+    grep -qs '^#\*# <-* SAVE_CONFIG' "$2" && return 0
+    if ui_yesno "Kalibrierwerte" "Die bisherige printer.cfg enthält gespeicherte Kalibrierwerte (SAVE_CONFIG: PID, Bed Mesh, Z-Endstop …).\n\nIn die neue printer.cfg übernehmen?\n(Abschnitte, die es dort nicht mehr gibt, fallen weg.)"; then
+        r=$(keep_autosave "$1" "$2") && [ -n "$r" ] && while IFS= read -r l; do ok "SAVE_CONFIG $l"; done <<< "$r"
+    fi
+    return 0
+}
+
+# Neue Config ersetzt die alte ganz: alle bisherigen .cfg-Dateien (Config-Ordner und 3D-Artmaker-RF,
+# auch eigene und die printer-DATUM.cfg von SAVE_CONFIG) und LIESMICH.txt nach
+# ~/3dartmaker-backup/config-…-ZEIT/ verschieben. Es bleiben: Verknuepfungen (mainsail.cfg,
+# timelapse.cfg), die Datei von [save_variables] (rf_variables.cfg, variables.cfg) und alles
+# andere (moonraker.conf, crowsnest.conf, KlipperScreen.conf, .theme).
+move_old_config() {   # Config-Ordner
+    local c="$1" name="config-$STAMP" f rel base n=0 kept=()
+    [ "$TARGET_DIR" != printer_data ] && name="config-${PNAME}-$STAMP"
+    local dst="$KHOME/3dartmaker-backup/$name"
+    for f in "$c"/*.cfg "$c/LIESMICH.txt" "$c/$RFD"/*.cfg "$c/$RFD/LIESMICH.txt"; do
+        [ -e "$f" ] || [ -L "$f" ] || continue
+        rel=${f#"$c"/}; base=${f##*/}
+        if [ -L "$f" ]; then kept+=("$rel"); continue; fi
+        case "$base" in rf_variables.cfg|variables.cfg) kept+=("$rel"); continue ;; esac
+        case "$rel" in */*) urun mkdir -p "$dst/${rel%/*}" ;; *) urun mkdir -p "$dst" ;; esac
+        urun mv -f "$f" "$dst/$rel" && n=$((n+1))
+    done
+    if [ "$n" -gt 0 ]; then ok "Alte Config-Dateien ($n) verschoben nach ~/3dartmaker-backup/$name"; fi
+    if [ ${#kept[@]} -gt 0 ]; then say "  Bleiben: ${kept[*]}"; fi
+    return 0
+}
+
 # ---------------------------------------------------------------- Ordner 3D-Artmaker-RF
 # Unsere Include-Dateien liegen im Unterordner 3D-Artmaker-RF des Config-Ordners, die printer.cfg
 # bleibt direkt im Config-Ordner und bindet sie mit [include 3D-Artmaker-RF/...] ein. Aeltere
@@ -1116,12 +1149,9 @@ install_generated() {
     local c="$KHOME/$TARGET_DIR/config" out="$WORK/gen" r
     [ -d "$c" ] || fail "Config-Ordner $c fehlt"
     backup_config
-    if grep -qs '^#\*# <-* SAVE_CONFIG' "$c/printer.cfg"; then
-        if ui_yesno "Kalibrierwerte" "Die bisherige printer.cfg enthält gespeicherte Kalibrierwerte (SAVE_CONFIG: PID, Bed Mesh, Z-Endstop …).\n\nIn die neue printer.cfg übernehmen?\n(Abschnitte, die es dort nicht mehr gibt, fallen weg.)"; then
-            r=$(keep_autosave "$c/printer.cfg" "$out/printer.cfg") && [ -n "$r" ] && while IFS= read -r l; do ok "SAVE_CONFIG $l"; done <<< "$r"
-        fi
-    fi
+    ask_keep_autosave "$c/printer.cfg" "$out/printer.cfg"
     chmod -R a+rX "$WORK"
+    move_old_config "$c"
     # printer.cfg und LIESMICH.txt direkt in den Config-Ordner, alle anderen in den Unterordner
     urun mkdir -p "$c/$RFD"
     local f; for f in $(cat "$WORK/gen.list"); do
@@ -1151,7 +1181,9 @@ unpack_into_config() {   # ZIP [Unterordner]
     else src="$WORK/cfg/$sub"; fi
     [ -f "$src/printer.cfg" ] || fail "In der ZIP fehlt printer.cfg"
     say "  Dateien: $(cd "$src" && ls | tr '\n' ' ')$([ -d "$src/$RFD" ] && echo "($RFD: $(cd "$src/$RFD" && ls | tr '\n' ' '))")"
+    ask_keep_autosave "$c/printer.cfg" "$src/printer.cfg"
     chmod -R a+rX "$WORK"
+    move_old_config "$c"
     # ZIP ab 1.7.34: printer.cfg und Ordner 3D-Artmaker-RF; aeltere ZIPs: alles in einem Ordner
     urun cp -f "$src"/*.cfg "$c/"
     if [ -d "$src/$RFD" ]; then urun mkdir -p "$c/$RFD"; urun cp -f "$src/$RFD"/*.cfg "$c/$RFD/"; fi

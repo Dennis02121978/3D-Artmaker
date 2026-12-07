@@ -19,7 +19,7 @@ bash 3dartmaker-install.sh
 - Ab 1.7.21 zeigt er Ladebalken beim Laden und Installieren und eine kurze Erklärung zu jedem Schritt. Beim Start steht oben „3D-Artmaker Installer · Version …“ (das Logo als Textgrafik gibt es ab 1.7.26 nicht mehr).
 - Die Config erzeugt er mit **demselben Programmcode wie der Config Creator**: gleiche Fragen, gleiche Vorgaben, gleiche Dateien. Werte wie Maße oder Extruder-Schritte zeigt er als Liste. Einen Wert änderst du, indem du ihn auswählst und Enter drückst.
 - **Eine vorhandene `printer.cfg` bleibt erhalten (ab 1.7.8).** Vorausgewählt ist „Vorhandene Config behalten, nur Fehlendes ergänzen“: Dazu kommen nur fehlende Teile wie der Z-Max-Endstop (`[rf_z_max]`). Ersetzt wird die Datei nur, wenn du „Config erzeugen“ oder „ZIP“ wählst **und** die Rückfrage ausdrücklich mit Ja beantwortest (Vorgabe Nein, auch mit `--ja`). Fehlt das RF-Display-Menü oder beim RF2000 / v2 die LED, setzt der Installer dafür die Abschnitte `[display]`, `[save_variables]` und `[led led]` neu. `3DArtmaker-upgrade` fügt für den Z-Max-Endstop nur Zeilen hinzu.
-- Vorher sichert er den ganzen Config-Ordner nach `~/3dartmaker-backup/`. Gespeicherte Kalibrierwerte (SAVE_CONFIG: PID, Bed Mesh, Z-Endstop) übernimmt er auf Wunsch in die neue `printer.cfg`. Deine Antworten merkt er sich als Vorgabe für das nächste Mal.
+- Vorher sichert er den ganzen Config-Ordner nach `~/3dartmaker-backup/`. Ab 1.7.47 verschiebt er alle bisherigen `.cfg`-Dateien nach `~/3dartmaker-backup/config-DATUM_ZEIT/`, danach gibt es nur die neuen Dateien (es bleiben `*.conf`, `mainsail.cfg`, `timelapse.cfg`, `.theme` und `rf_variables.cfg`). Gespeicherte Kalibrierwerte (SAVE_CONFIG: PID, Bed Mesh, Z-Endstop) übernimmt er auf Wunsch in die neue `printer.cfg`. Deine Antworten merkt er sich als Vorgabe für das nächste Mal.
 - Für den Generator braucht er quickjs (Debian 13: wird nur geladen, nicht installiert) oder Node.js (ältere Systeme: er fragt vor der Installation).
 - Mit `bash 3dartmaker-install.sh --probe` siehst du nur, was er tun würde. Dabei wird nichts verändert.
 - Danach gibt es den Befehl **`3DArtmaker-upgrade`**. Er holt neue Versionen aller installierten 3D-Artmaker-Pakete, prüft Klipper und das Betriebssystem und fragt vor jedem Schritt.
@@ -736,6 +736,14 @@ Beim Dual können die beiden Hotends verschiedenes Filament haben, zum Beispiel 
 - **Slicer:** In Orca steht der Durchmesser beim Filament. Wähle für jeden Extruder ein Filamentprofil mit dem passenden Durchmesser.
 
 Ältere Configs rechnen die Prime Line weiter mit festen Werten. Für ein anderes Filament rechts trägst du den Durchmesser in `[extruder1]` ein oder erzeugst die Config neu.
+
+### Neue Config: alte Dateien in den Backup-Ordner (ab 1.7.47)
+
+Wählst du im Installer „Config erzeugen“ oder „ZIP aus dem Config Creator“ und ersetzt die Config, verschiebt er alle bisherigen `.cfg`-Dateien (Config-Ordner und `3D-Artmaker-RF`, auch eigene Dateien und die `printer-DATUM.cfg` von SAVE_CONFIG) und `LIESMICH.txt` nach `~/3dartmaker-backup/config-DATUM_ZEIT/`. Danach liegen nur die neuen Dateien da, keine Reste wie eine alte `offset_test.cfg`.
+
+- Es bleiben: `moonraker.conf`, `crowsnest.conf`, `KlipperScreen.conf` und die anderen `.conf`-Dateien, Verknüpfungen wie `mainsail.cfg` und `timelapse.cfg`, der Ordner `.theme` und die Datei von `[save_variables]` (`rf_variables.cfg`, Einstellungen aus dem Display-Menü).
+- Gespeicherte Kalibrierwerte (SAVE_CONFIG: PID, Bettnetz, Z-Endstop) übernimmt er wie bisher nach Rückfrage in die neue `printer.cfg`. Diese Frage kommt jetzt auch beim Einspielen einer ZIP.
+- Zusätzlich gibt es weiter die Komplettsicherung `config-DATUM_ZEIT.tar.gz`.
 
 ### Dual-Schlitten mit nur einem Hotend (ab 1.7.46)
 
