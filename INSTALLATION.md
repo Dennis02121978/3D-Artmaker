@@ -737,6 +737,14 @@ Beim Dual können die beiden Hotends verschiedenes Filament haben, zum Beispiel 
 
 Ältere Configs rechnen die Prime Line weiter mit festen Werten. Für ein anderes Filament rechts trägst du den Durchmesser in `[extruder1]` ein oder erzeugst die Config neu.
 
+### MKS SKIPR mit BMG-Extruder: Varianten und Treiber (ab 1.7.53)
+
+- **Varianten:** Single (ein BMG) und 2in1 (zwei BMG auf einem 2in1-Hotend) unterscheiden sich gewollt bei den Anschlüssen. Bauteillüfter Single an **FAN1** (PA1), 2in1 an **HE1** (PB0, drei Lüfter). Der zweite BMG des 2in1 hängt am Treiberplatz **Z2**, die Filamentschalter an **EXP1** (PE15, PD9). Verkabelungspläne: `docs/skipr-umbau/`.
+- **Düse vor dem Bett am Y-Schalter:** BMG Single beim RF2000 v2 10 mm, beim RF2000 und RF1000 30 mm, 2in1 25 mm (Vorgabe für „Y-Home vor dem Bett“).
+- **BMG 415 Steps/mm** (rotation_distance 7,711 bei 16 Mikroschritten) statt 385,08.
+- **TMC2240:** X/Y 32 Mikroschritte, Interpolation, `driver_SLOPE_CONTROL: 2`, Stillstand 0,8 A (X/Y/Z), Z in StealthChop, Extruder 1,0 A, `rref: 12300`. Die Treiber blieben im Test beim Halten unter 60 °C (vorher bis 120 °C mit Übertemperatur-Warnung).
+- In der printer.cfg stehen jetzt die Anschlussnamen des Boards (X-MOTOR, E0-MOTOR, HE0, TH0, FAN0 …) als Kommentar.
+
 ### Neu einrichten setzt Mainsail zurück, Filament-Anzeige nur beim 2in1 (ab 1.7.51)
 
 - **Mainsail zurücksetzen:** Beim Neu-Einrichten (`3DArtmaker-install --neu`, Menüpunkt **r**) fragt der Installer, ob Mainsail komplett zurückgesetzt werden soll. Bei Ja werden alle Mainsail-Einstellungen dieses Druckers gelöscht (Name, Dashboard, Druckerliste oben links, Temperatur-Voreinstellungen, Befehlsverlauf), dazu die Webcams und der Ordner `config/.theme` mit Menüpunkten und Design. Vorher wird alles nach `~/3dartmaker-backup/mainsail-….tar.gz` gesichert. Danach legt der Installer den Namen, die Menüpunkte der installierten Pakete, die Druckerliste von rf-multi und auf Wunsch das Design neu an. Mainsail danach mit Strg+F5 neu laden.

@@ -59,13 +59,15 @@ const when = (c, t) => c ? t + '\n' : '';
 const cleanName = (v, i) => (String(v || '').trim().replace(/[^A-Za-z0-9_-]/g, '') || 'Drucker' + i).slice(0, 31);
 
 // MKS SKIPR (Umbau, Klipper direkt auf dem Board): Werte aus der laufenden Config eines RF2000 mit 2in1-Hotend.
-// [X max, Y-Fahrweg ab Home-Schalter]; Duese am Y-Schalter 25 mm vor dem Bett, Z max 180 mm, Ueberfahrweg 0,8 mm
+// [X max, Y-Fahrweg ab Home-Schalter]; Z max 180 mm, Ueberfahrweg 0,8 mm
 const SIZES_SKIPR = { rf1000: [220, 245], rf2000: [220, 245], rf2000v2: [220, 295] };
-const SKIPR_YHOME = 25, SKIPR_ZMAX = 180, SKIPR_ZMIN = -0.8;
+const SKIPR_ZMAX = 180, SKIPR_ZMIN = -0.8;
+// Duese am Y-Schalter vor dem Bett (mm): 2in1-Hotend 25, BMG-Umbau Single: RF2000 v2 10, RF2000 / RF1000 30
+const skiprYhome = (ext, m) => ext === '2in1' ? 25 : (m === 'rf2000v2' ? 10 : 30);
 // Vorgaben, die vom Board abhaengen (beim Wechsel des Boards gesetzt)
 const BOARD_DEF = {
   atmega: { serial: '/dev/serial/by-id/usb-FTDI_FT232R_USB_UART_AL03P23U-if00-port0', esteps: 280, zpin: 'PC6' },
-  skipr:  { serial: '/dev/ttyS0', esteps: 385.08, zpin: 'PB15' }
+  skipr:  { serial: '/dev/ttyS0', esteps: 415, zpin: 'PB15' }
 };
 // Mikroschritte des Extruders: Renkforce-Board (DRV8711) 32, SKIPR (TMC2240) 16
 const MICROSTEPS_E = { atmega: 32, skipr: 16 };
@@ -76,7 +78,7 @@ function modelDefaults(board, marlin, ext, m) {
   if (board === 'skipr') {
     const sz = SIZES_SKIPR[m] || SIZES_SKIPR.rf2000;
     return { xmax: sz[0], ytravel: sz[1], led: true, zmax: SKIPR_ZMAX, rfdisp: false, zmin: SKIPR_ZMIN,
-             yhome: SKIPR_YHOME, yfront: ext === '2in1' ? 0 : YFRONT[m] };
+             yhome: skiprYhome(ext, m), yfront: ext === '2in1' ? 0 : YFRONT[m] };
   }
   const e = ext === 'dual' ? 'dual' : 'single';
   const sz = (marlin ? SIZES_MARLIN : SIZES)[e][m];
@@ -1659,26 +1661,28 @@ ${s.model === 'RF1000' ? '' : `
 `}
 
 
+# Motor X am Treiberplatz X (Stecker X-MOTOR), Endschalter am Anschluss X- (PA14)
 [stepper_x]
 step_pin: PC14
 dir_pin: PC13
 enable_pin: !PC15
 endstop_pin: !PA14
 rotation_distance: 42
-microsteps: 16
+microsteps: 32
 position_endstop: 0
 position_min: 0
 position_max: ${fmt(s.xmax)}
 homing_speed: 60
 
 
+# Motor Y am Treiberplatz Y (Stecker Y-MOTOR), Endschalter am Anschluss Y- (PA15)
 [stepper_y]
 step_pin: PE5
 dir_pin: !PE4
 enable_pin: !PD14
 endstop_pin: !PA15
 rotation_distance: 42
-microsteps: 16
+microsteps: 32
 # Y=0 ist die Vorderkante des Betts, beim Home-Schalter steht die Duese ${fmt(s.yhome)} mm davor
 # position_max = Fahrweg ab Schalter (${fmt(s.ytravel)} mm) minus ${fmt(s.yhome)} mm
 position_endstop: ${fmt(-s.yhome)}
@@ -1687,6 +1691,7 @@ position_max: ${fmt(s.ymax)}
 homing_speed: 50
 
 
+# Motor Z am Treiberplatz Z1 (Stecker Z1-MOTOR1), Endschalter am Anschluss Z- (PB15)
 [stepper_z]
 step_pin: PE1
 dir_pin: !PE0
@@ -1703,6 +1708,8 @@ position_max: ${fmt(s.zmax)}
 homing_speed: 5.0
 second_homing_speed: 2
 
+# Extruder (BMG, 415 Steps/mm) am Treiberplatz E0 (Stecker E0-MOTOR),
+# Heizpatrone am Heizausgang HE0 (PB1), Thermistor am Eingang TH0 (PC1)
 [extruder]
 step_pin: PB5
 dir_pin: PB4
@@ -1727,6 +1734,7 @@ pid_kd: 88.516
   if (two) o += `
 # 2in1-Hotend: zweiter Extruder-Motor, foerdert in dieselbe Duese.
 # Umschalten mit T0 / T1 aus der 2in1_hotend.cfg (SYNC_EXTRUDER_MOTION).
+# Zweiter BMG am Treiberplatz Z2 (Stecker Z2-MOTOR)
 [extruder_stepper extruder1]
 extruder:
 step_pin: PD6
@@ -1743,6 +1751,7 @@ temperature1: 25
 resistance1: 100000
 beta: 4150
 
+# Heizbett am Anschluss HOT-BED (PD12), Thermistor am Eingang TB (PC0)
 [heater_bed]
 heater_pin: PD12
 sensor_type: EPCOS 100K B57550G0104
@@ -1755,22 +1764,25 @@ pid_kd: 608.682
 min_temp: 0
 max_temp: 130
 
-# Luefter der Schrittmotortreiber
+# Luefter der Schrittmotortreiber am Anschluss FAN2 (PA0)
 [controller_fan Stepstick_fan]
 pin: PA0
 fan_speed: 1
 idle_timeout: 60
 heater: extruder
 
-# Bauteilluefter
+${two ? `# Bauteilluefter (2in1: drei Radiallüfter 24 V) am Heizausgang HE1 (PB0), der verträgt mehr Strom
 [fan]
 pin: PB0
-max_power: 1.0
+` : `# Bauteilluefter (BMG Single) am Anschluss FAN1 (PA1), Spannung mit dem Jumper V1PWR/F1PWR passend zum Luefter waehlen
+[fan]
+pin: PA1
+`}max_power: 1.0
 kick_start_time: 0.300
 cycle_time: 0.010
 hardware_pwm: true
 
-# Kuehlkoerper-Luefter des Hotends
+# Kuehlkoerper-Luefter des Hotends am Anschluss FAN0 (PA2)
 [heater_fan Cooler_fan]
 pin: PA2
 heater: extruder
@@ -1827,21 +1839,26 @@ initial_GREEN: 1
 initial_BLUE: 1
 
 `;
-  const tmc = (name, cs, cur, hold) => `
+  // Getestet an zwei SKIPR (2026-12): mit slope_control 2 und weniger Strom im Stillstand bleiben die
+  // Treiber beim Halten unter 60 °C (vorher bis 120 °C mit Uebertemperatur-Warnung)
+  const tmc = (name, cs, cur, hold, quiet) => `
 [tmc2240 ${name}]
 cs_pin: ${cs}
 spi_software_sclk_pin: PE12
 spi_software_mosi_pin: PE14
 spi_software_miso_pin: PE13
+rref: 12300
 run_current: ${cur}
-${hold ? 'hold_current: ' + hold + '\n' : ''}interpolate: false
+${hold ? 'hold_current: ' + hold + '    # weniger Strom im Stillstand, Treiber bleibt kuehler\n' : ''}interpolate: true
+stealthchop_threshold: ${quiet ? '999999    # StealthChop: leise, die Achse faehrt nur langsam' : '0    # SpreadCycle: volle Kraft'}
+driver_SLOPE_CONTROL: 2    # schnellere Schaltflanken, weniger Waerme im Treiber
 `;
   o += `
 ########################################
 # Schrittmotortreiber TMC2240 (SPI)
 ########################################
-` + tmc('stepper_x', 'PE6', '1.1') + tmc('stepper_y', 'PE3', '1.1') + tmc('stepper_z', 'PB7', '1.1') +
-    tmc('extruder', 'PB3', '0.6', '0.500') + (two ? tmc('extruder_stepper extruder1', 'PD4', '0.6', '0.500') : '');
+` + tmc('stepper_x', 'PE6', '1.1', '0.8') + tmc('stepper_y', 'PE3', '1.1', '0.8') + tmc('stepper_z', 'PB7', '1.1', '0.8', true) +
+    tmc('extruder', 'PB3', '1.0') + (two ? tmc('extruder_stepper extruder1', 'PD4', '1.0') : '');
   o += `
 
 [virtual_sdcard]
