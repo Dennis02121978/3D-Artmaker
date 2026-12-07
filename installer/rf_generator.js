@@ -62,8 +62,8 @@ const cleanName = (v, i) => (String(v || '').trim().replace(/[^A-Za-z0-9_-]/g, '
 // [X max, Y-Fahrweg ab Home-Schalter]; Z max 180 mm, Ueberfahrweg 0,8 mm
 const SIZES_SKIPR = { rf1000: [220, 245], rf2000: [220, 245], rf2000v2: [220, 295] };
 const SKIPR_ZMAX = 180, SKIPR_ZMIN = -0.8;
-// Duese am Y-Schalter vor dem Bett (mm): 2in1-Hotend 25, BMG-Umbau Single: RF2000 v2 10, RF2000 / RF1000 30
-const skiprYhome = (ext, m) => ext === '2in1' ? 25 : (m === 'rf2000v2' ? 10 : 30);
+// Duese am Y-Schalter vor dem Bett (mm) beim BMG-Umbau, Single wie 2in1: RF2000 v2 10, RF2000 / RF1000 30
+const skiprYhome = (ext, m) => m === 'rf2000v2' ? 10 : 30;
 // Vorgaben, die vom Board abhaengen (beim Wechsel des Boards gesetzt)
 const BOARD_DEF = {
   atmega: { serial: '/dev/serial/by-id/usb-FTDI_FT232R_USB_UART_AL03P23U-if00-port0', esteps: 280, zpin: 'PC6' },
