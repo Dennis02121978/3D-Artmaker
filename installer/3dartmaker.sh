@@ -485,8 +485,9 @@ choose() {
             single "Single Extruder (eine Düse)") ; abort_if "$EXTR"
     else
         EXTR=$(ui_menu "Schritt 3 von 4: Extruder" "Welche Extruder hat dein Drucker?" dual \
-            single "Single Extruder (eine Düse)" \
-            dual   "Dual Extruder (zwei Düsen)") ; abort_if "$EXTR"
+            single  "Single Extruder (eine Düse)" \
+            dualcar "Single auf Dual-Schlitten (nur linkes Hotend)" \
+            dual    "Dual Extruder (zwei Düsen)") ; abort_if "$EXTR"
     fi
     local deff=2.85; [ "$MODEL" = rf2000v2 ] && deff=1.75
     if [ "$EXTR" = dual ]; then
@@ -568,7 +569,7 @@ summary_text() {
     local b m e c t
     case "$BOARD" in atmega) b="Renkforce-Board (ATmega2560)" ;; skipr) b="MKS SKIPR" ;; esac
     case "$MODEL" in rf1000) m="RF1000" ;; rf2000) m="RF2000" ;; rf2000v2) m="RF2000 v2" ;; esac
-    case "$EXTR" in single) e="Single" ;; dual) e="Dual (zwei Düsen)" ;; 2in1) e="2in1-Hotend" ;; esac
+    case "$EXTR" in single) e="Single" ;; dualcar) e="Single auf Dual-Schlitten (X wie Dual)" ;; dual) e="Dual (zwei Düsen)" ;; 2in1) e="2in1-Hotend" ;; esac
     case "$CONFIG_CHOICE" in gen) c="erzeugen wie im Config Creator" ;; creator) c="ZIP aus dem Config Creator" ;; *) c="behalten, nur Fehlendes ergänzen" ;; esac
     t="Drucker:   $m, $e, $(fil_text)\nBoard:     $b\nFirmware:  Klipper\n"
     t+="Pakete:    $(echo ${PKGS:-keine})\nConfig:    $c\n"
@@ -707,7 +708,8 @@ ask_config() {
     if [ -f "$saved" ] && python3 - "$saved" "$BOARD" "$EXTR" "$MODEL" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
-sys.exit(0 if (d.get("board"), d.get("r:ext"), d.get("v:model")) == tuple(sys.argv[2:5]) else 1)
+ext = "dualcar" if d.get("r:ext") == "single" and d.get("c:dualcar") else d.get("r:ext")
+sys.exit(0 if (d.get("board"), ext, d.get("v:model")) == tuple(sys.argv[2:5]) else 1)
 PY
     then
         ui_yesno "Letzte Eingaben" "Für diesen Drucker gibt es Eingaben vom $(date -r "$saved" '+%d.%m.%Y %H:%M').\n\nAls Vorgabe übernehmen?" && cp "$saved" "$FORM"

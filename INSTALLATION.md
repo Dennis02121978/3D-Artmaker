@@ -737,6 +737,14 @@ Beim Dual können die beiden Hotends verschiedenes Filament haben, zum Beispiel 
 
 Ältere Configs rechnen die Prime Line weiter mit festen Werten. Für ein anderes Filament rechts trägst du den Durchmesser in `[extruder1]` ein oder erzeugst die Config neu.
 
+### Dual-Schlitten mit nur einem Hotend (ab 1.7.46)
+
+Manche RF1000 / RF2000 / RF2000 v2 haben den Dual-Schlitten, aber nur das linke Hotend ist eingebaut. Dann passt weder Single noch Dual: Das Hotend sitzt an der Stelle der linken Düse des Dual, darum gilt die X-Geometrie des Dual (X max = Fahrweg des Schlittens: RF1000 200, RF2000 210, RF2000 v2 200 mm, Bettnetz bis X max, Matrix Scan ab X 0). Sonst ist alles wie beim Single: ein Extruder, kein T1, kein Düsenversatz, kein Klon-Druck. In Marlin heißt das `RF_DUAL_CARRIAGE`.
+
+- **Installer:** Bei „Welche Extruder hat dein Drucker?“ **Single auf Dual-Schlitten (nur linkes Hotend)** wählen.
+- **Config Creator:** Single Extruder und das Häkchen **Dual-Schlitten mit nur einem Hotend (links, Extruder 1)** (jetzt auch bei Klipper).
+- **Vorhandene Configs:** `3DArtmaker-upgrade` ändert daran nichts. Entweder die Config neu erzeugen oder in der `printer.cfg` `position_max` unter `[stepper_x]`, `mesh_max` (X) unter `[bed_mesh]` und `scan_start` / `scan_end` (X) unter `[rf_heatbed_scan]` von Hand anpassen. Danach das Bettnetz bzw. den Matrix Scan neu aufnehmen. Im Slicer die Bettbreite auf X max setzen.
+
 ### DMS-Flusskompensation: nur Minus (ab 1.7.45)
 
 Die Flusskompensation gibt bei hoher Kraft nur noch weniger Material und fährt langsamer, nie mehr oder schneller. `dFlow` und `dFeed` im Display gehen bis 0 (= aus). `RF_FLOW_COMP FLOW=30` und `flow_percent: 30` zählen als −30. Das macht das Modul `rf1000_pressure_guard` aus dem RF-Fork (Klipper-Stand vom 06.12.2026 abends, kommt mit **Firmware-Update** in Mainsail oder mit `3DArtmaker-upgrade`).

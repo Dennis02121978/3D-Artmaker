@@ -40,8 +40,9 @@ const fmt = n => String(Math.round(n * 1000) / 1000);
 // Klipper [rf_heatbed_scan]: Matrix Scan mit dem Messverfahren der RF-Firmware (Raster alle 20 mm ab X 0 (Dual) bzw. 15,
 // Y 30 ab Schalter, bis Achsende - 5 mm; Fahrwege der RF-Firmware wie in SIZES_MARLIN). Y-Schalter bei Y -yhome.
 function hbscanCfg(s) {
-  const mz = SIZES_MARLIN[s.dual ? 'dual' : 'single'][s.mkey] || SIZES_MARLIN.single.rf2000;
-  const xs = s.dual ? 0 : 15, xe = Math.min(mz[0] - 5, s.dual ? s.t0xmax : s.xmax);
+  const dg = s.dual || s.dualcar;   // Dual und Dual-Schlitten mit einem Hotend: X-Geometrie des Dual
+  const mz = SIZES_MARLIN[dg ? 'dual' : 'single'][s.mkey] || SIZES_MARLIN.single.rf2000;
+  const xs = dg ? 0 : 15, xe = Math.min(mz[0] - 5, dg ? s.t0xmax : s.xmax);
   const ys = 30 - s.yhome, ye = Math.min(mz[1] - 5 - s.yhome, s.ymax);
   return `[rf_heatbed_scan]
 # Matrix Scan mit dem Messverfahren der RF-Firmware (RF_HEATBED_SCAN, Display: Konfiguration > Z Kalibrierung).
@@ -110,12 +111,12 @@ function stateFrom(f) {
   const marlin = !skipr && f.fw === 'marlin';
   const mkey = NAMES[v('model')] ? v('model') : 'rf2000';
   const dual = !skipr && r('ext') === 'dual', twoin1 = skipr && r('ext') === '2in1';
-  const dualcar = !skipr && marlin && !dual && c('dualcar');   // Marlin: Dual-Schlitten mit einem Hotend
+  const dualcar = !skipr && !dual && c('dualcar');   // Dual-Schlitten mit einem Hotend (Klipper und Marlin): X wie Dual
   const xmax = num('xmax', 200), ytravel = num('ytravel', 295), zmax = num('zmax', 190);
   // Marlin: Y=0 am Schalter wie Repetier, das Feld ist dort Y max
   const yoff = Math.max(0, num('yhome', 5));   // Duese am Y-Schalter vor dem Bett (Marlin: nur Slicer)
   const yhome = marlin ? 0 : yoff, ymax = ytravel - yhome;
-  const useOff = dual || dualcar;
+  const useOff = dual || (dualcar && marlin);   // Klipper Dual-Schlitten: kein T1, kein Versatz
   // Dual-Schlitten: am X-Schalter steht die linke Duese (T0) auf X 0, die rechte auf X = Versatz.
   // xmax ist der Fahrweg des Schlittens (Klipper und Marlin), unabhaengig vom Versatz: T0 0..xmax, T1 Versatz..xmax+Versatz.
   const t0xmax = xmax;
@@ -201,7 +202,7 @@ function allFiles(st) {
 }
 function readmeFor(st) {
   return [
-    `Drucker ${st.pnum} "${st.pname}" (${st.model} ${st.skipr ? 'mit MKS SKIPR, ' + (st.twoin1 ? '2in1-Hotend' : 'Single Extruder') : (st.dual ? 'Dual' : 'Single') + ' Extruder'}, Filament ${st.fil} mm)`,
+    `Drucker ${st.pnum} "${st.pname}" (${st.model} ${st.skipr ? 'mit MKS SKIPR, ' + (st.twoin1 ? '2in1-Hotend' : 'Single Extruder') : (st.dual ? 'Dual' : st.dualcar ? 'Single (Dual-Schlitten)' : 'Single') + ' Extruder'}, Filament ${st.fil} mm)`,
     '',
     `Zielordner auf dem ${st.skipr ? 'SKIPR' : 'Raspberry Pi'}: ~/${st.dataDir}/config/`,
     `Moonraker-Port ${st.mport}, Mainsail http://IP-ADRESSE${st.pnum === 1 ? '' : ':' + st.wport}`,
@@ -387,7 +388,7 @@ function boardPins(s) {
 function buildPrinter(s) {
   const heaters = s.dual ? 'extruder,extruder1,heater_bed' : 'extruder,heater_bed';
   const P = boardPins(s), rf1000 = s.model === 'RF1000';
-  let o = `# Renkforce ${s.model} ${s.dual ? 'Dual' : 'Single'} Extruder, Filament ${filText(s)}
+  let o = `# Renkforce ${s.model} ${s.dual ? 'Dual' : s.dualcar ? 'Single (Dual-Schlitten)' : 'Single'} Extruder, Filament ${filText(s)}
 # Erzeugt mit dem Renkforce Configurator
 # Wer ein anderes Hotend benutzt, bitte die Rotation Distance anpassen.
 ${s.pnum > 1 ? `#
@@ -448,6 +449,7 @@ endstop_pin: ${P.xstop}
 position_endstop: 0
 position_min: 0
 ${s.dual ? `# Dual: X max ist der Fahrweg des Schlittens, unabhaengig vom Versatz. Linke Duese (T0) X 0..${fmt(s.xmax)}, rechte Duese (T1) X ${fmt(Math.abs(s.offx))}..${fmt(s.xmax + Math.abs(s.offx))}
+` : s.dualcar ? `# Dual-Schlitten mit nur einem Hotend (links, T0): X wie beim Dual, X max ist der Fahrweg des Schlittens (X 0..${fmt(s.xmax)})
 ` : ''}position_max: ${fmt(s.dual ? s.t0xmax : s.xmax)}
 homing_speed: 40.0
 second_homing_speed: 10.0
@@ -816,7 +818,7 @@ function buildMacros(s) {
   const led = (r, g, b) => `    SET_LED LED="led" RED=${r} GREEN=${g} BLUE=${b} SYNC=0 TRANSMIT=1`;
 
   let o = `################################################################################
-# Makros für ${s.model} ${s.dual ? 'Dual' : 'Single'} Extruder (erzeugt mit dem Config Creator)
+# Makros für ${s.model} ${s.dual ? 'Dual' : s.dualcar ? 'Single (Dual-Schlitten)' : 'Single'} Extruder (erzeugt mit dem Config Creator)
 # - PAUSE: Speichert den Zustand, fährt den Kopf weg und verlängert das Timeout.
 # - RESUME: Kehrt zum Druck zurück, stellt Filament und Zustand wieder her.
 # - M600: Filamentwechsel-Assistent (ruft PAUSE auf).
@@ -2087,6 +2089,7 @@ const FORM_DEFAULTS = {
 
 // ---------------------------------------------------------------- Kommandozeile (3D-Artmaker Installer)
 //   defaults BOARD EXT MODEL      Formularwerte (JSON) mit den Vorgaben fuer Board, Extruder und Modell
+//                                 (EXT single, dual, 2in1 oder dualcar = Single auf Dual-Schlitten, X wie Dual)
 //   generate FORM.json ORDNER     Dateien wie der Creator schreiben, Dateinamen ausgeben
 //   state FORM.json               berechnete Werte (JSON)
 //   slicer FORM.json              Slicer-Einstellungen (Text)
@@ -2109,11 +2112,14 @@ const FORM_DEFAULTS = {
   if (cmd === 'defaults') {
     const board = args[1] === 'skipr' ? 'skipr' : 'atmega';
     const f = Object.assign({}, FORM_DEFAULTS, { board: board, fw: 'klipper', pcount: 1, pnum: 1 });
-    f['r:ext'] = args[2] || (board === 'skipr' ? '2in1' : 'single');
+    const dualcar = args[2] === 'dualcar' && board !== 'skipr';
+    const ext = dualcar ? 'single' : args[2];
+    f['r:ext'] = ext || (board === 'skipr' ? '2in1' : 'single');
     f['v:model'] = args[3] || 'rf2000';
     boardDefaults(f, board);
-    if (args[2]) f['r:ext'] = args[2];
-    applyDefaults(f, modelDefaults(board, false, f['r:ext'], f['v:model']));
+    if (ext) f['r:ext'] = ext;
+    f['c:dualcar'] = dualcar;
+    applyDefaults(f, modelDefaults(board, false, dualcar ? 'dual' : f['r:ext'], f['v:model']));
     out(JSON.stringify(f));
   } else if (cmd === 'generate') {
     const st = stateFrom(form(args[1]));
