@@ -740,7 +740,9 @@ Beim Dual können die beiden Hotends verschiedenes Filament haben, zum Beispiel 
 ### Neu einrichten setzt Mainsail zurück, Filament-Anzeige nur beim 2in1 (ab 1.7.51)
 
 - **Mainsail zurücksetzen:** Beim Neu-Einrichten (`3DArtmaker-install --neu`, Menüpunkt **r**) fragt der Installer, ob Mainsail komplett zurückgesetzt werden soll. Bei Ja werden alle Mainsail-Einstellungen dieses Druckers gelöscht (Name, Dashboard, Druckerliste oben links, Temperatur-Voreinstellungen, Befehlsverlauf), dazu die Webcams und der Ordner `config/.theme` mit Menüpunkten und Design. Vorher wird alles nach `~/3dartmaker-backup/mainsail-….tar.gz` gesichert. Danach legt der Installer den Namen, die Menüpunkte der installierten Pakete, die Druckerliste von rf-multi und auf Wunsch das Design neu an. Mainsail danach mit Strg+F5 neu laden.
-- **Filament-Anzeige (MKS SKIPR):** Die Paketauswahl bietet die Filament-Anzeige nur noch an, wenn das 2in1-Hotend gewählt ist.
+- **Filament-Anzeige (MKS SKIPR):** Die Paketauswahl bietet die Filament-Anzeige nur noch an, wenn das 2in1-Hotend gewählt ist. Ab 1.7.52 wird eine vorhandene Filament-Anzeige samt Menüpunkt „Filament 2in1“ entfernt, wenn die Config ohne 2in1-Hotend neu erzeugt wird. `3DArtmaker-upgrade` entfernt sie automatisch, wenn die printer.cfg keinen zweiten Extruder-Motor mehr hat (Drucker früher 2in1, jetzt Single).
+- **KlipperScreen-Design (ab 1.7.52):** Mit dem Mainsail-Design bekommt auch KlipperScreen die 3D-Artmaker Farben und das Logo als Startbild (`~/KlipperScreen/styles/3d-artmaker`). Es wird nur gewählt, wenn am Display noch kein eigenes Design eingestellt ist. `3DArtmaker-upgrade` spielt es überall ein, wo das Mainsail-Design liegt.
+- **Für beide Boards:** Mainsail-Reset und Filament-Regel gelten beim Renkforce-Board und beim MKS SKIPR gleich.
 
 ### Druckername, Drucker löschen, neu einrichten (ab 1.7.50)
 

@@ -1,0 +1,276 @@
+/* 3D-Artmaker Design für KlipperScreen: Farben wie das 3D-Artmaker Design in Mainsail
+   (Marineblau aus dem Logo, Akzent #2f6bff). Aufbau nach material-dark von Alfredo Monclus.
+   Der Installer kopiert die Symbole aus material-dark dazu und das Logo als klipper.svg (Startbild). */
+@define-color text #e8edf9;
+@define-color bg #0b1226;
+@define-color buttons-bg #121d3a;
+@define-color color1 #2f6bff;
+@define-color color2 #5b8dff;
+@define-color color3 #5fd08f;
+@define-color color4 #f2c26b;
+
+@define-color echo #1f7a4a;
+@define-color warning #c98a1b;
+@define-color error #b3261e;
+
+@define-color active #2f6bff;
+@define-color active-dark #19284d;
+@define-color lines #9aa8cc;
+@define-color slider #2f6bff;
+
+* {
+    color: @text;
+}
+
+junction,
+list row,
+treeview.view,
+button,
+window {
+    background-color: @bg;
+}
+
+button.color1 {
+    background-color: @buttons-bg;
+    border-color: @color1;
+    border-radius: 1em;
+}
+
+button.color2 {
+    background-color: @buttons-bg;
+    border-color: @color2;
+    border-radius: 1em;
+}
+
+button.color3 {
+    background-color: @buttons-bg;
+    border-color: @color3;
+    border-radius: 1em;
+}
+
+button.color4 {
+    background-color: @buttons-bg;
+    border-color: @color4;
+    border-radius: 1em;
+}
+
+.button_active {
+    background-color: @active-dark;
+    border-width: .25em;
+    border-radius: 1em;
+}
+
+
+button:focus,
+button.color1:focus,
+button.color2:focus,
+button.color3:focus,
+button.color4:focus,
+button.update:focus,
+button.invalid:focus,
+.dialog button:focus
+{
+    outline: .1em dashed @active;
+    outline-offset: .1em;
+}
+
+.active image,
+button.color1:active,
+button.color2:active,
+button.color3:active,
+button.color4:active,
+button.update:active,
+button.invalid:active,
+.dialog button:active {
+    border-style: none;
+    margin-top: 0.6em;
+}
+
+button.update,
+button.invalid {
+    background-color: @buttons-bg;
+    border: 0;
+    border-bottom: .3em solid;
+    border-radius: .75em;
+}
+
+button.update {
+    border-bottom-color: @echo;
+}
+
+button.invalid {
+    border-bottom-color: @error;
+}
+
+menu,
+menuitem,
+combobox button,
+combobox menuitem {
+    background-color: @active-dark;
+    border-color: @bg;
+}
+
+treeview.view check,
+switch {
+    background-color: @active-dark;
+}
+
+treeview.view check:checked,
+switch:checked {
+    background-color: @echo;
+}
+
+treeview.view check:checked {
+    -gtk-icon-source: url("./styles/3d-artmaker/images/complete.svg");
+}
+
+entry {
+    background-color: @active-dark;
+    border-color: @active-dark;
+}
+
+label {
+    color: @text;
+}
+
+trough {
+    background-color: @active-dark;
+    color: @text;
+}
+
+trough highlight,
+trough progress {
+    background-color: @slider;
+    color: @text;
+    border-color: @bg;
+}
+
+scale-mark {
+    color: @text;
+}
+
+scrollbar,
+scrollbar button,
+scrollbar trough {
+    background-color: @bg;
+}
+
+scrollbar slider {
+    background-color: @active-dark;
+}
+
+textview .time {
+    color: @lines;
+}
+
+.dialog {
+    border: @bg;
+    background-color: @bg;
+}
+
+.dialog button {
+    background-color: @buttons-bg;
+    border-radius: .75em;
+}
+
+.horizontal_togglebuttons {
+    border-color: @bg;
+    background-color: @buttons-bg;
+}
+
+button:active,
+.horizontal_togglebuttons_active,
+button.active {
+    background-color: @active;
+}
+
+.fan_slider {
+    color: @text;
+}
+
+.message_popup {
+    border-bottom-color: @text;
+}
+
+.message_popup_echo,
+.message_popup_echo button {
+    background-color: @echo;
+}
+
+.message_popup_warning,
+.message_popup_warning button {
+    background-color: @warning;
+}
+
+.message_popup_error,
+.message_popup_error button {
+    background-color: @error;
+}
+
+.numpad_key {
+    border-color: @bg;
+    background-color: @buttons-bg;
+}
+
+.printing-status,
+.printing-progress-text,
+.printing-status-label {
+    color: @text;
+}
+
+.message {
+    border-color: @error;
+    color: @text;
+    background-color: @error;
+}
+
+.message button {
+    background-color: @text;
+    color: @bg;
+}
+
+.warning {
+    background-color: @warning;
+}
+
+.error {
+    background-color: @error;
+}
+
+.keyboard_pad {
+    background-color: @buttons-bg;
+}
+
+.dialog-error {
+    border-bottom-color: @error;
+}
+
+.dialog-warning {
+    border-bottom-color: @warning;
+}
+
+.dialog-info {
+    border-bottom-color: @color4;
+}
+
+.dialog-default {
+    border-bottom-color: @color3;
+}
+
+.dialog-secondary {
+     border-bottom-color: @color2;
+}
+
+.dialog-primary {
+     border-bottom-color: @color1;
+}
+
+/* 3D-Artmaker: Linien und Kopfzeile in Marineblau */
+.title_bar,
+.action_bar {
+    background-color: @bg;
+}
+
+.title_bar {
+    border-bottom: .1em solid #26386b;
+}

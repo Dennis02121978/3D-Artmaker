@@ -581,6 +581,7 @@ summary_text() {
     [ "$TARGET_DIR" != printer_data ] && t+="Ordner:    ~/$TARGET_DIR\n"
     [ "$THEME" = 1 ] && t+="Design:    3D-Artmaker Design für Mainsail\n"
     [ "$MAINSAIL_RESET" = 1 ] && t+="Mainsail:  komplett zurücksetzen (vorher Sicherung)\n"
+    [ "$FIL_REMOVE" = 1 ] && t+="Entfernen: Filament-Anzeige (kein 2in1-Hotend)\n"
     [ "$CONFIG_CHOICE" = gen ] && t+="$(config_summary)\n"
     [ "$BOARD" = atmega ] && [ "$FORK" = 0 ] && t+="Klipper:   auf den RF-Fork umstellen\n"
     t+="Befehl:    3DArtmaker-upgrade wird angelegt\n"
@@ -1377,6 +1378,77 @@ theme_apply_all() {   # 3D-Artmaker Design in jede Instanz, eigene Designs bleib
         if [ "$same" = 1 ]; then ok "~/${d##*/}: Design ist aktuell"
         else theme_copy "$d"; ok "~/${d##*/}: Design eingespielt (Mainsail mit Strg+F5 neu laden)"; fi
     done
+    ks_theme_apply
+}
+
+# Ab 1.7.52: KlipperScreen-Design "3d-artmaker" in denselben Farben, Logo als Startbild (klipper.svg).
+# Symbole kommen aus material-dark (KlipperScreen sucht Bilder nur im Ordner des Designs).
+# Gesetzt wird es nur, wenn noch kein eigenes Design gewaehlt ist (leer oder Standard z-bolt).
+KS_THEME=3d-artmaker
+# KlipperScreen.conf: theme in [main] lesen/setzen. KlipperScreen speichert Menue-Einstellungen
+# unten im Block "#~# ..." – der gilt vor dem Teil oben und wird mit angepasst.
+KS_CONF_PY='
+import re, sys
+mode, path = sys.argv[1:3]
+try: t = open(path).read()
+except OSError: t = ""
+mark = "#~# --- Do not edit below"
+head, sep, tail = t.partition(mark)
+def get_theme(text):
+    sec = ""
+    val = None
+    for line in text.splitlines():
+        m = re.match(r"\s*\[([^]]+)\]", line)
+        if m: sec = m.group(1).strip(); continue
+        m = re.match(r"\s*theme\s*[:=]\s*(.*?)\s*$", line)
+        if m and sec == "main": val = m.group(1)
+    return val
+auto = "\n".join(l[4:] if l.startswith("#~# ") else "" for l in tail.splitlines())
+cur = get_theme(auto) or get_theme(head) or ""
+if mode == "get":
+    print(cur); sys.exit(0)
+theme = sys.argv[3]
+if get_theme(auto) is not None:
+    tail = re.sub(r"(?m)^(#~# theme\s*[:=]\s*).*$", lambda m: m.group(1) + theme, tail, count=1)
+if re.search(r"(?m)^\[main\]\s*$", head):
+    body = head.split("[main]", 1)[1].split("\n[", 1)[0]
+    if re.search(r"(?m)^theme\s*[:=]", body):
+        head = re.sub(r"(?m)^(theme\s*[:=]\s*).*$", lambda m: m.group(1) + theme, head, count=1)
+    else:
+        head = re.sub(r"(?m)^\[main\]\s*$", "[main]\ntheme: " + theme, head, count=1)
+else:
+    head = "[main]\ntheme: " + theme + "\n\n" + head.lstrip("\n")
+sys.stdout.write(head + sep + tail)
+'
+ks_theme_apply() {
+    local ks="$KHOME/KlipperScreen" src="$WORK/theme/klipperscreen/$KS_THEME" conf="$KHOME/printer_data/config/KlipperScreen.conf"
+    [ -d "$ks/styles/material-dark/images" ] && [ -d "$src" ] || return 0
+    local dest="$ks/styles/$KS_THEME" before after cur
+    before=$(cat "$dest"/style.css "$dest"/style.conf "$dest"/images/klipper.svg 2>/dev/null | md5sum)
+    urun mkdir -p "$dest/images"
+    urun cp -f "$ks/styles/material-dark/images/"* "$dest/images/"
+    urun cp -f "$src/style.css" "$src/style.conf" "$dest/"
+    urun cp -f "$src/klipper.svg" "$dest/images/klipper.svg"
+    # nicht als Aenderung im KlipperScreen-Git zaehlen (Update-Manager)
+    if [ -d "$ks/.git/info" ] && ! grep -qsx "styles/$KS_THEME/" "$ks/.git/info/exclude"; then
+        echo "styles/$KS_THEME/" > "$WORK/ksx"; chmod a+r "$WORK/ksx"; chmod a+x "$WORK"
+        cat "$ks/.git/info/exclude" "$WORK/ksx" 2>/dev/null > "$WORK/ksx2"; chmod a+r "$WORK/ksx2"
+        urun cp -f "$WORK/ksx2" "$ks/.git/info/exclude"
+    fi
+    after=$(cat "$dest"/style.css "$dest"/style.conf "$dest"/images/klipper.svg 2>/dev/null | md5sum)
+    cur=$(python3 -c "$KS_CONF_PY" get "$conf")
+    local set=0
+    case "$cur" in ""|z-bolt) set=1 ;; "$KS_THEME") ;; *) ok "KlipperScreen: eigenes Design „$cur“ bleibt (3D-Artmaker Design im Menü wählbar)" ;; esac
+    if [ "$set" = 1 ]; then
+        python3 -c "$KS_CONF_PY" set "$conf" "$KS_THEME" > "$WORK/ks.conf" || return 0
+        chmod a+r "$WORK/ks.conf"; chmod a+x "$WORK"
+        urun cp -f "$WORK/ks.conf" "$conf"
+        ok "KlipperScreen: 3D-Artmaker Design gewählt"
+    fi
+    if [ "$set" = 1 ] || { [ "$before" != "$after" ] && [ "$cur" = "$KS_THEME" ]; }; then
+        systemctl is-active -q KlipperScreen 2>/dev/null && srun systemctl restart KlipperScreen && ok "KlipperScreen neu gestartet (Design eingespielt)"
+    elif [ "$before" = "$after" ]; then ok "KlipperScreen: Design ist aktuell"
+    else ok "KlipperScreen: Design eingespielt"; fi
 }
 
 theme_fetch() {   # laedt mainsail-theme.tar.gz und entpackt nach $WORK/theme
@@ -1402,11 +1474,33 @@ choose_theme() {
 # (Name, Dashboard, Druckerliste, Voreinstellungen, Verlauf …), Webcams und den Ordner .theme (Menuepunkte, Design).
 # Vorher kommt alles nach ~/3dartmaker-backup, danach werden die Menuepunkte der Pakete und die Druckerliste
 # von rf-multi neu angelegt, Name und Design setzt der Installer wie bei einer neuen Installation.
-MAINSAIL_RESET=0
+MAINSAIL_RESET=0; FIL_REMOVE=0
 choose_mainsail_reset() {
+    # Neue Config ohne 2in1: eine vorhandene Filament-Anzeige (SKIPR) wird entfernt
+    [ "$CONFIG_CHOICE" != keep ] && [ "$EXTR" != 2in1 ] && pkg_installed skipr-filament && FIL_REMOVE=1
     [ "$NEU" = 1 ] && [ "$HAS_MAINSAIL" = 1 ] || return 0
     ui_yesno "Mainsail zurücksetzen" "Mainsail auch komplett zurücksetzen?\n\nGelöscht werden alle Mainsail-Einstellungen dieses Druckers: Name, Dashboard, Druckerliste oben links, Temperatur-Voreinstellungen, Befehlsverlauf, Webcams sowie Menüpunkte und Design (Ordner config/.theme).\n\nVorher wird alles nach ~/3dartmaker-backup gesichert. Danach legt der Installer Name, Menüpunkte der Pakete, Druckerliste (rf-multi) und auf Wunsch das Design neu an." && MAINSAIL_RESET=1
     return 0
+}
+
+remove_filament() {
+    [ "$FIL_REMOVE" = 1 ] || return 0
+    head1 "Filament-Anzeige entfernen"
+    hint "Kein 2in1-Hotend in der Config, Filament-Anzeige und Menüpunkt „Filament 2in1“ werden nicht gebraucht."
+    sapt apt-get remove -y skipr-filament && ok "Filament-Anzeige entfernt (Mainsail mit Strg+F5 neu laden)" || warn "skipr-filament konnte nicht entfernt werden"
+}
+
+# Upgrade: Filament-Anzeige installiert, aber die Config hat kein 2in1-Hotend mehr (kein zweiter Extruder-Motor)
+upgrade_filament() {
+    pkg_installed skipr-filament || return 0
+    local cfg="$KHOME/printer_data/config/printer.cfg"
+    [ -f "$cfg" ] || return 0
+    grep -qsE '^\[(extruder1|extruder_stepper extruder1)\]' "$cfg" && return 0
+    has_inc "$cfg" 2in1_hotend.cfg && return 0
+    # ohne Rueckfrage: der Menuepunkt passt nur zum 2in1-Hotend
+    if printer_busy; then warn "Filament-Anzeige: Der Drucker arbeitet gerade ($BUSY_WHY), Entfernen beim nächsten Upgrade."; return 0; fi
+    need_sudo
+    FIL_REMOVE=1; remove_filament
 }
 
 reset_mainsail() {
@@ -3477,6 +3571,7 @@ do_upgrade() {
     upgrade_hbscan
     upgrade_outputs
     upgrade_hotend
+    upgrade_filament
 
     head1 "Betriebssystem"
     hint "Sicherheits- und Systemupdates für Linux auf dem Raspberry Pi."
@@ -3512,6 +3607,7 @@ do_install() {
     install_packages $PKGS
     apply_config
     restart_klipper
+    remove_filament
     reset_mainsail
     set_mainsail_name "$KHOME/$TARGET_DIR" "$MODEL"
     # Behaltene Config: den Z-Max-Endstop dazu eintragen (RF2000 / RF2000 v2)

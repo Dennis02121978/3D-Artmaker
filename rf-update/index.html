@@ -34,6 +34,7 @@ li.active{color:var(--text);font-weight:600}li.active::before{background:var(--a
 li.done::before{background:var(--ok)}li.failed{color:var(--err);font-weight:600}li.failed::before{background:var(--err)}
 details{margin-top:16px;font-size:.875rem}pre{max-height:300px;overflow:auto;background:var(--bg);padding:10px;border-radius:6px;white-space:pre-wrap;overflow-wrap:anywhere}
 .big-ok{color:var(--ok)}
+.headline.is-ok,.printer small.is-ok,p.is-ok{color:var(--ok)}.headline.is-new,.printer small.is-new{color:var(--warn)}
 .printers{display:grid;gap:8px;margin-top:16px}
 .printer{display:flex;gap:12px;align-items:flex-start;text-align:left;width:100%;font-weight:400;padding:12px 14px}
 .printer.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
@@ -87,7 +88,7 @@ function choose(id){
 function printerState(p){
   if (p.klippy && p.klippy !== 'ready') return 'Klipper: ' + p.klippy;
   if (p.update_available === true) return 'Update verfügbar' + (p.mcu_version ? ' (Board: ' + p.mcu_version + ')' : '');
-  if (p.update_available === false) return 'Firmware aktuell';
+  if (p.update_available === false) return '✔ Firmware aktuell';
   return 'Status unbekannt';
 }
 function chooser(s){
@@ -95,7 +96,7 @@ function chooser(s){
       class:'printer' + (p.id === selected ? ' sel' : ''), role:'radio', 'aria-checked': p.id === selected ? 'true' : 'false',
       onclick(){ choose(p.id); }},
     el('span',{class:'dot'}),
-    el('span',{}, el('b',{},p.name), el('small',{},p.serial), el('small',{},printerState(p)),
+    el('span',{}, el('b',{},p.name), el('small',{},p.serial), el('small',{class: p.update_available === false && (!p.klippy || p.klippy === 'ready') ? 'is-ok' : p.update_available === true ? 'is-new' : ''},printerState(p)),
       p.id === blinking ? el('small',{class:'blink'},signalText(p)) : ''))));
 }
 function signalText(p){
@@ -140,9 +141,9 @@ function idle(s){
     const sub = allCurrent
       ? 'Du kannst die Firmware eines Druckers trotzdem neu aufspielen, falls etwas nicht stimmt. Tippe ihn an, dann blinkt auf seinem Display eine Meldung und seine LED rot.'
       : 'Tippe einen Drucker an. Auf seinem Display blinkt dann „FIRMWARE-UPDATE – DIESER DRUCKER“ und seine LED rot (RF1000: nur Display), so siehst du, welcher es ist. Während des Updates steht „UPDATE LAEUFT“ auf dem Display, danach kurz „ERFOLGREICH“.';
-    nodes.push(el('p',{class:'headline'},head), el('p',{class:'muted'},sub), chooser(s));
+    nodes.push(el('p',{class:'headline' + (allCurrent ? ' is-ok' : need.length ? ' is-new' : '')},(allCurrent ? '✔ ' : '') + head), el('p',{class:'muted'},sub), chooser(s));
     if (p && p.block_reason) nodes.push(el('div',{class:'note warn'},p.block_reason));
-    if (p && p.update_available === false && !allCurrent) nodes.push(el('p',{class:'muted'},p.name + ' hat schon die aktuelle Firmware. Du kannst sie trotzdem neu aufspielen, falls etwas nicht stimmt.'));
+    if (p && p.update_available === false && !allCurrent) nodes.push(el('p',{class:'muted is-ok'},'✔ ' + p.name + ' hat schon die aktuelle Firmware. Du kannst sie trotzdem neu aufspielen, falls etwas nicht stimmt.'));
     nodes.push(el('button',{class:'primary',disabled:!p||!!p.block_reason,onclick(){confirming=true;render();}},
       !p ? 'Erst einen Drucker auswählen' : (p.update_available === false ? 'Firmware für ' + p.name + ' neu aufspielen' : 'Update für ' + p.name + ' starten')),
       version(s));
@@ -151,7 +152,8 @@ function idle(s){
   const text = s.update_available === true ? ['Ein Update ist verfügbar.','Hol dir die neueste Firmware für deinen Drucker.']
     : s.update_available === false ? ['Dein Drucker ist auf dem neuesten Stand.','Du kannst die Firmware trotzdem neu aufspielen, falls etwas nicht stimmt.']
     : ['Update-Status unbekannt.','Der Drucker konnte nicht prüfen, ob es etwas Neues gibt. Ist er mit dem Internet verbunden?'];
-  const nodes = [el('p',{class:'headline'},text[0]), el('p',{class:'muted'},text[1])];
+  const hc = s.update_available === false ? ' is-ok' : s.update_available === true ? ' is-new' : '';
+  const nodes = [el('p',{class:'headline' + hc},(s.update_available === false ? '✔ ' : '') + text[0]), el('p',{class:'muted'},text[1])];
   if (s.block_reason) nodes.push(el('div',{class:'note warn'},s.block_reason));
   nodes.push(el('button',{class:'primary',disabled:!!s.block_reason,onclick(){confirming=true;render();}},
     s.update_available === false ? 'Firmware neu aufspielen' : 'Update starten'), version(s));

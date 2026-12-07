@@ -34,6 +34,7 @@ li.active{color:var(--text);font-weight:600}li.active::before{background:var(--a
 li.done::before{background:var(--ok)}li.failed{color:var(--err);font-weight:600}li.failed::before{background:var(--err)}
 details{margin-top:16px;font-size:.875rem}pre{max-height:300px;overflow:auto;background:var(--bg);padding:10px;border-radius:6px;white-space:pre-wrap;overflow-wrap:anywhere}
 .big-ok{color:var(--ok)}
+.headline.is-ok,.printer small.is-ok,p.is-ok{color:var(--ok)}.headline.is-new,.printer small.is-new{color:var(--warn)}
 </style>
 </head>
 <body>
@@ -73,9 +74,11 @@ function idle(s){
   const text = s.update_available === true ? ['Ein Update ist verfügbar.','Hol dir die neueste Firmware für deinen Drucker.']
     : s.update_available === false ? ['Dein Drucker ist auf dem neuesten Stand.','Du kannst die Firmware trotzdem neu aufspielen, falls etwas nicht stimmt.']
     : ['Update-Status unbekannt.','Der Drucker konnte nicht prüfen, ob es etwas Neues gibt. Ist er mit dem Internet verbunden?'];
-  const nodes = [el('p',{class:'headline'},text[0]), el('p',{class:'muted'},text[1])];
+  const hc = s.update_available === false ? ' is-ok' : s.update_available === true ? ' is-new' : '';
+  const nodes = [el('p',{class:'headline' + hc},(s.update_available === false ? '✔ ' : '') + text[0]), el('p',{class:'muted'},text[1])];
   if (s.block_reason) nodes.push(el('div',{class:'note warn'},s.block_reason));
-  nodes.push(el('button',{class:'primary',disabled:!!s.block_reason,onclick(){confirming=true;render();}},'Update starten'), version(s));
+  nodes.push(el('button',{class:'primary',disabled:!!s.block_reason,onclick(){confirming=true;render();}},
+    s.update_available === false ? 'Firmware neu aufspielen' : 'Update starten'), version(s));
   show(...nodes);
 }
 function steps(s){ return el('ol',{},...(s.steps||[]).map(i=>el('li',{class:i.state},i.title))); }
