@@ -11,7 +11,7 @@ Der Installer prüft dein System, stellt dieselben Fragen wie der [Config Creato
 ```bash
 cd ~
 wget -q --show-progress -O 3dartmaker-install.sh https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.49/3dartmaker-install.sh
-echo "52cb5416fa317406d196ed294c8fa608826fa6bf5a0c95153e3f7109092684af  3dartmaker-install.sh" | sha256sum -c
+echo "e42d71bde5a29d90d5f58cc7409690d9ef64a207184093fd61ff84292b177919  3dartmaker-install.sh" | sha256sum -c
 bash 3dartmaker-install.sh
 ```
 
@@ -613,7 +613,7 @@ Die Seiten **Firmware-Update** und **System Terminal** haben dieselben Farben:
 ```bash
 cd ~
 wget https://github.com/Dennis02121978/3D-Artmaker/releases/download/v1.7.49/mainsail-theme.tar.gz
-echo "5d7ad6ff52b876131a022efe0971dd61a41a2fad01a0eea5a32c404940136d3e  mainsail-theme.tar.gz" | sha256sum -c
+echo "8fa8c069128f4696fe269e6314e4fee0fdb07172c0dfe75969a2d11f0e337a77  mainsail-theme.tar.gz" | sha256sum -c
 tar xzf mainsail-theme.tar.gz -C ~/printer_data/config/
 ```
 
